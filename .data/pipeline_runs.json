@@ -1,0 +1,11 @@
+[
+  {
+    "runId": "c946ab4a-d166-4be8-9493-72efd11afbe4",
+    "pipelineId": "engineers",
+    "startedAt": "2026-02-05T14:44:25.058Z",
+    "status": "failed",
+    "message": "Started",
+    "finishedAt": "2026-02-05T14:44:25.059Z",
+    "error": "COMMUSOFT_API_TOKEN or COMMUSOFT_TOKEN is not set (Replit Secrets / env var)."
+  }
+]

@@ -80,18 +80,18 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   commusoft: {
-    baseUrl: "https://app.commusoft.co.uk/webservice_dev.php/api",
-    authMode: "query",
+    baseUrl: "https://app.commusoft.co.uk/webservice_dev.php/api/v1",
+    authMode: "appToken",
     companyId: undefined,
     username: undefined,
     endpoints: {
-      users: "Users",
+      users: "users",
       engineerShifts: "Settings_EngineerShifts",
       shiftSchedules: "Settings_ShiftSchedules",
       mappingSkills: "MappingSkills",
       skills: "Settings_Skills",
       properties: "Properties",
-      diary: "v1/diaryevents",
+      diary: "diaryevents",
     },
     normalShiftNameRegex: "normal",
   },

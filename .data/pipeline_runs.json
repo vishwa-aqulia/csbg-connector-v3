@@ -1,5 +1,15 @@
 [
   {
+    "runId": "fdf43ed1-cb0c-466a-8b44-c86085202981",
+    "pipelineId": "engineers",
+    "startedAt": "2026-02-05T15:54:13.218Z",
+    "status": "success",
+    "message": "BigQuery not enabled – extracted successfully but did not load.",
+    "finishedAt": "2026-02-05T15:54:26.932Z",
+    "rowsExtracted": 11,
+    "rowsLoaded": 0
+  },
+  {
     "runId": "ba4c124b-7f32-4d46-98ac-c54b5ee7aff1",
     "pipelineId": "engineers",
     "startedAt": "2026-02-05T15:05:43.296Z",

@@ -61,10 +61,11 @@ interface CommusoftCredentials {
 }
 
 function parseCommusoftToken(): CommusoftCredentials {
-  const appToken = process.env.COMMUSOFT_API_TOKEN || "";
+  const appToken = process.env.COMMUSOFT_API_TOKEN || process.env.COMMUSOFT_TOKEN || "";
   const userToken = process.env.COMMUSOFT_USER_TOKEN || "";
   const password = process.env.COMMUSOFT_PASSWORD || "";
-  const legacyToken = process.env.COMMUSOFT_TOKEN || "";
+  const companyId = process.env.COMMUSOFT_COMPANY_ID ? parseInt(process.env.COMMUSOFT_COMPANY_ID, 10) : undefined;
+  const username = process.env.COMMUSOFT_USERNAME || "";
   
   // Two-token header auth: both applicationToken and userToken provided
   if (appToken && userToken) {
@@ -75,22 +76,24 @@ function parseCommusoftToken(): CommusoftCredentials {
     };
   }
   
-  // AppToken mode: need to generate user token from app token + password
-  if (appToken && password) {
+  // AppToken mode: need to generate user token from app token + password + credentials
+  if (appToken && password && companyId && username) {
     return {
-      token: legacyToken || appToken, // Use legacy token for query mode if available
+      token: appToken,
       applicationToken: appToken,
       password: password,
+      company_id: companyId,
+      username: username,
     };
   }
   
-  // Legacy token - either a direct user token or JSON format
-  if (!legacyToken && !appToken) {
-    throw new Error("COMMUSOFT_API_TOKEN or COMMUSOFT_TOKEN is not set (Replit Secrets / env var).");
+  // Check if we have any token at all
+  if (!appToken) {
+    throw new Error("COMMUSOFT_TOKEN or COMMUSOFT_API_TOKEN is not set (Replit Secrets / env var).");
   }
   
   try {
-    const parsed = JSON.parse(legacyToken);
+    const parsed = JSON.parse(appToken);
     if (typeof parsed === "object" && parsed.token) {
       return {
         token: parsed.token,
@@ -103,8 +106,10 @@ function parseCommusoftToken(): CommusoftCredentials {
   }
   
   return { 
-    token: legacyToken || appToken,
-    applicationToken: appToken || undefined,
+    token: appToken,
+    applicationToken: appToken,
+    company_id: companyId,
+    username: username,
   };
 }
 
@@ -122,15 +127,14 @@ export function getCommusoftClient(settings: AppSettings): CommusoftClient {
     });
   }
   
-  // Use appToken mode with auto-generation ONLY if explicitly set
-  if (mode === "appToken" && creds.applicationToken && creds.password) {
-    const companyId = settings.commusoft.companyId || 14377;
-    const username = settings.commusoft.username || "Matthews";
+  // Use appToken mode with auto-generation if we have all the credentials
+  // Either explicitly set to appToken mode, or if we have all credentials and password
+  if (creds.applicationToken && creds.password && creds.company_id && creds.username) {
     return new CommusoftClient(settings.commusoft.baseUrl, {
       mode: "appToken",
       applicationToken: creds.applicationToken!,
-      companyId,
-      username,
+      companyId: creds.company_id,
+      username: creds.username,
       password: creds.password!,
     });
   }

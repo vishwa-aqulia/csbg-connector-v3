@@ -1,0 +1,60 @@
+{
+  "commusoft": {
+    "baseUrl": "https://app.commusoft.co.uk/webservice_dev.php/api/v1",
+    "authMode": "appToken",
+    "endpoints": {
+      "users": "users",
+      "engineerShifts": "Settings_EngineerShifts",
+      "shiftSchedules": "Settings_ShiftSchedules",
+      "mappingSkills": "MappingSkills",
+      "skills": "Settings_Skills",
+      "properties": "Properties",
+      "diary": "v1/diaryevents"
+    },
+    "normalShiftNameRegex": "normal"
+  },
+  "bigquery": {
+    "enabled": true,
+    "projectId": "aquila-479614",
+    "datasetId": "Commusoft_Scheduling",
+    "controlDatasetId": "Commusoft_Scheduling",
+    "engineersTableId": "users_shifts"
+  },
+  "pipelines": {
+    "engineers": {
+      "enabled": false,
+      "timezone": "Europe/London",
+      "cron": "0 3 * * *"
+    },
+    "diaryExtract": {
+      "enabled": false,
+      "timezone": "Europe/London",
+      "cron": "0 * * * *"
+    },
+    "publishQueue": {
+      "enabled": false,
+      "timezone": "Europe/London",
+      "cron": "*/30 * * * *"
+    },
+    "sales": {
+      "enabled": false,
+      "timezone": "Europe/London",
+      "cron": "0 3 * * *"
+    },
+    "salesOpportunities": {
+      "enabled": false,
+      "timezone": "Europe/London",
+      "cron": "15 3 * * *"
+    }
+  },
+  "twoWaySync": {
+    "enabled": false,
+    "safetyLock": true,
+    "diaryEvents": {
+      "enabled": false,
+      "syncBackTimes": false,
+      "syncBackEngineer": false
+    }
+  },
+  "previewLimit": 50
+}

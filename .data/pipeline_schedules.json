@@ -4,7 +4,8 @@
     "enabled": false,
     "cron": "0 3 * * *",
     "timezone": "Europe/London",
-    "updatedAt": "2026-02-05T14:43:21.898Z"
+    "updatedAt": "2026-02-05T15:54:26.934Z",
+    "lastRunAt": "2026-02-05T15:54:26.932Z"
   },
   "diaryExtract": {
     "pipelineId": "diaryExtract",

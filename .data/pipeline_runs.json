@@ -1,5 +1,14 @@
 [
   {
+    "runId": "ba4c124b-7f32-4d46-98ac-c54b5ee7aff1",
+    "pipelineId": "engineers",
+    "startedAt": "2026-02-05T15:05:43.296Z",
+    "status": "failed",
+    "message": "Started",
+    "finishedAt": "2026-02-05T15:05:44.668Z",
+    "error": "Commusoft API 404 Not Found for https://app.commusoft.co.uk/webservice_dev.php/api/Users?page=1&maxresults=500&per_page=500&limit=500&token=***. Tried base URLs: https://app.commusoft.co.uk/webservice_dev.php/api. Tip: 404 usually means the Commusoft Base URL or endpoint path is wrong. In Settings, ensure the Base URL is ONLY the API base (no ?token=... etc).. Response: <!DOCTYPE html> <html> <head> <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"/> <meta name=\"robots\" content=\"noindex,nofollow\" /> <title> No route found for &quot;GET /api/Users&quot; (404 Not Found) </title> <link href=\"/bundles/framework/css/structure.css\" rel=\"stylesheet\" type=\"text/css\" media=\"all\" /> <link href=\"/bundles/framework/css/body.css\" rel=\"stylesheet\" type=\"text/css\" media=\"all\" /> <link href=\"/bundles/framework/css/exception.css\" rel=\"stylesheet\" type=\"text/css\" media=\"all\" /> </head> <body> <div id=\"content\"> <div class=\"header clear-fix\"> <div class=\"header-logo\"> <img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALYAAAA+CAMAAACxzRGDAAAAUVBMVEX////L"
+  },
+  {
     "runId": "c946ab4a-d166-4be8-9493-72efd11afbe4",
     "pipelineId": "engineers",
     "startedAt": "2026-02-05T14:44:25.058Z",

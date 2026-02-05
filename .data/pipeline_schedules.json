@@ -1,0 +1,30 @@
+{
+  "engineers": {
+    "pipelineId": "engineers",
+    "enabled": false,
+    "cron": "0 3 * * *",
+    "timezone": "Europe/London",
+    "updatedAt": "2026-02-05T14:43:21.898Z"
+  },
+  "diaryExtract": {
+    "pipelineId": "diaryExtract",
+    "enabled": false,
+    "cron": "0 * * * *",
+    "timezone": "Europe/London",
+    "updatedAt": "2026-02-05T14:43:21.913Z"
+  },
+  "publishQueue": {
+    "pipelineId": "publishQueue",
+    "enabled": false,
+    "cron": "*/30 * * * *",
+    "timezone": "Europe/London",
+    "updatedAt": "2026-02-05T14:43:21.914Z"
+  },
+  "salesOpportunities": {
+    "pipelineId": "salesOpportunities",
+    "enabled": false,
+    "cron": "15 3 * * *",
+    "timezone": "Europe/London",
+    "updatedAt": "2026-02-05T14:43:21.914Z"
+  }
+}

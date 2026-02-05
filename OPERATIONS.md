@@ -82,7 +82,7 @@ Key tables:
 - `users_shifts` — engineers + shifts + skills string
 - `engineer_schedule` — diary rows (jobs + normal events) with:
   - `from_datetime`, `to_datetime`
-  - `scheduled_minutes` (**source of truth duration**)
+  - `scheduled_minutes` (**source of truth duration; required** — the pipeline will fail if missing)
   - `job_skills` (comma-separated; empty means no requirement)
   - `locked` (0–3; passed through as-is)
 - `publish_queue` — outbox rows written by the Scheduler and processed by this Connector
@@ -132,7 +132,11 @@ Valid minute fields:
 Supported modes:
 - Query token mode: `COMMUSOFT_TOKEN` (legacy)  
 - Header mode: `COMMUSOFT_API_TOKEN` + `COMMUSOFT_USER_TOKEN`
-- App token mode (auto-generate user token): `COMMUSOFT_API_TOKEN` + `COMMUSOFT_PASSWORD`
+- App token mode (auto-generate user token): `COMMUSOFT_API_TOKEN` **or** legacy `COMMUSOFT_TOKEN` + `COMMUSOFT_PASSWORD`
+  - Also provide `COMMUSOFT_USER` (or set username in Settings) and optionally `COMMUSOFT_CLIENT_ID` (defaults to `14377`).
+
+### BigQuery auth
+- `BIGQUERY_SERVICE_ACCOUNT_JSON` **or** `BIGQUERY_SERVICE_ACCOUNT_KEY` — full service-account JSON key as a single JSON string (Replit Secrets).
 
 ### Publish Queue processing (optional tuning)
 - `PUBLISH_QUEUE_BATCH_SIZE` (default: `50`)
@@ -140,6 +144,31 @@ Supported modes:
 - `BREAK_DURATION_MINUTES` (default: `30`)
 - `COLLECT_PARTS_DURATION_MINUTES` (default: `15`)
 - `PARTS_LOCATION_LABEL` (default: `Office/Store Room`)
+
+### Diary extract (optional)
+- `JOB_SKILLS_OVERRIDES_JSON` — override `engineer_schedule.job_skills` when Commusoft mappings are incomplete.  
+  Format: `{"jobId":{"123":"Gas Safe,Electrical"},"jobDescriptionId":{"45":["Plumbing","Electrical"]}}`
+
+### Optional CSV enrichment (drop files in `.data/`)
+
+These CSVs are optional but recommended to fill gaps where Commusoft API responses are incomplete.
+
+**users_shifts enrichment**
+- `.data/Users.csv`
+  - `Postcode` → `users_shifts.postcode`
+  - Optional `Latitude`/`Longitude` → `users_shifts.latitude` / `users_shifts.longitude`
+  - Optional `SettingsEngineerShiftId` (or similar) → shift schedule lookup
+- `.data/Settings_ShiftSchedules.csv`
+  - Used to populate `mon_start`/`mon_end` … `sun_start`/`sun_end` for each engineer shift.
+
+If lat/long are not provided in `Users.csv`, the connector geocodes from postcode via postcodes.io (enabled by default). Disable with:
+- `ENABLE_GEOCODING=false`
+
+**engineer_schedule.job_skills enrichment**
+- `.data/JobSkillsLookup.csv` (simple mapping you control)
+  - Headers: `job_description,job_skills`
+  - Matches on job description text and sets `engineer_schedule.job_skills` to the provided CSV skills string.
+  - If `job_skills` contains commas (multiple skills), quote it like `"Gas Safe, Plumbing"`.
 
 ---
 

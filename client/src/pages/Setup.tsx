@@ -183,7 +183,8 @@ export default function Setup() {
             <div>
               <div className="font-medium">BigQuery service account JSON</div>
               <div className="text-sm text-muted-foreground">
-                Needs env var <span className="font-mono">BIGQUERY_SERVICE_ACCOUNT_JSON</span>. Target:{" "}
+                Needs env var <span className="font-mono">BIGQUERY_SERVICE_ACCOUNT_JSON</span> (or{" "}
+                <span className="font-mono">BIGQUERY_SERVICE_ACCOUNT_KEY</span>). Target:{" "}
                 <span className="font-mono">
                   {BIGQUERY_PROJECT_ID}.{BIGQUERY_DATASET_ID}
                 </span>

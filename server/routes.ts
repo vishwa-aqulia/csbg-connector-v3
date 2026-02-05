@@ -1256,23 +1256,25 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Settings (non-sensitive)
   app.get("/api/settings", async (_req, res) => {
     const settings = await loadSettings();
-    const appToken = process.env.COMMUSOFT_API_TOKEN || process.env.COMMUSOFT_TOKEN;
-    const hasAppTokenAuth = Boolean(appToken) && 
-      Boolean(process.env.COMMUSOFT_PASSWORD) && 
-      Boolean(process.env.COMMUSOFT_COMPANY_ID) && 
-      Boolean(process.env.COMMUSOFT_USERNAME);
+    const hasCommusoftToken = Boolean(process.env.COMMUSOFT_TOKEN);
+    const hasCommusoftApiToken = Boolean(process.env.COMMUSOFT_API_TOKEN);
+    const hasCommusoftUserToken = Boolean(process.env.COMMUSOFT_USER_TOKEN);
+    const hasCommusoftPassword = Boolean(process.env.COMMUSOFT_PASSWORD);
     const hasCommusoftAuth =
-      hasAppTokenAuth ||
-      Boolean(process.env.COMMUSOFT_TOKEN) ||
-      (Boolean(process.env.COMMUSOFT_API_TOKEN) && Boolean(process.env.COMMUSOFT_USER_TOKEN)) ||
-      (Boolean(process.env.COMMUSOFT_API_TOKEN) && Boolean(process.env.COMMUSOFT_PASSWORD));
+      hasCommusoftToken || (hasCommusoftApiToken && hasCommusoftUserToken) || (hasCommusoftApiToken && hasCommusoftPassword);
     res.json({
       settings,
       secrets: {
-        hasCommusoftToken: Boolean(process.env.COMMUSOFT_TOKEN) || Boolean(process.env.COMMUSOFT_API_TOKEN),
+        hasCommusoftToken,
+        hasCommusoftApiToken,
+        hasCommusoftUserToken,
+        hasCommusoftPassword,
         hasCommusoftAuth,
-        hasAppTokenAuth,
-        hasBigQueryServiceAccountJson: Boolean(process.env.BIGQUERY_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_SERVICE_ACCOUNT_JSON),
+        hasBigQueryServiceAccountJson: Boolean(
+          process.env.BIGQUERY_SERVICE_ACCOUNT_KEY ||
+            process.env.BIGQUERY_SERVICE_ACCOUNT_JSON ||
+            process.env.GOOGLE_SERVICE_ACCOUNT_JSON,
+        ),
         hasDatabaseUrl: Boolean(process.env.DATABASE_URL),
       },
     });
@@ -1511,17 +1513,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // Pipeline Documentation - API specification for Commusoft integration
-          app.get("/api/pipelines/:id/documentation", async (req, res) => {
-            const id = req.params.id;
-            const format = String(req.query.format || 'json').toLowerCase();
-            const settings = await loadSettings();
-            assertBigQueryOverridesAllowed(
-              { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
-              "Routes.pipelineDocumentation",
-            );
+	  app.get("/api/pipelines/:id/documentation", async (req, res) => {
+	    const id = req.params.id;
+	    const format = String(req.query.format || 'json').toLowerCase();
+	    const settings = await loadSettings();
+	    assertBigQueryOverridesAllowed(
+	      { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
+	      "Routes.pipelineDocumentation",
+	    );
 
-            const projectId = BIGQUERY_PROJECT_ID;
-            const datasetId = BIGQUERY_DATASET_ID;
+	    const projectId = BIGQUERY_PROJECT_ID;
+	    const datasetId = BIGQUERY_DATASET_ID;
     
     try {
       let doc;
@@ -1556,17 +1558,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // List all available pipeline documentation
-          app.get("/api/documentation", async (req, res) => {
-            const settings = await loadSettings();
-            assertBigQueryOverridesAllowed(
-              { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
-              "Routes.documentationIndex",
-            );
-            const projectId = BIGQUERY_PROJECT_ID;
-            const datasetId = BIGQUERY_DATASET_ID;
-            
-            res.json({
-              provider: 'Keystone',
+	  app.get("/api/documentation", async (req, res) => {
+	    const settings = await loadSettings();
+	    assertBigQueryOverridesAllowed(
+	      { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
+	      "Routes.documentationIndex",
+	    );
+	    const projectId = BIGQUERY_PROJECT_ID;
+	    const datasetId = BIGQUERY_DATASET_ID;
+	    
+	    res.json({
+	      provider: 'Keystone',
       version: '1.0.0',
       pipelines: [
         {

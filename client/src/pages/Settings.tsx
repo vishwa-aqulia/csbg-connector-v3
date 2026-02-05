@@ -31,7 +31,7 @@ interface TwoWaySyncSettings {
 interface AppSettings {
   commusoft: {
     baseUrl: string;
-    authMode: "query" | "bearer";
+    authMode: "query" | "bearer" | "headers" | "appToken";
     companyId?: number;
     username?: string;
     endpoints: {
@@ -40,6 +40,7 @@ interface AppSettings {
       shiftSchedules: string;
       mappingSkills: string;
       skills: string;
+      diary?: string;
     };
     normalShiftNameRegex: string;
     jobDescriptionPrimaryKey?: number;
@@ -69,7 +70,7 @@ export default function Settings() {
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const [baseUrl, setBaseUrl] = useState<string>("");
-  const [authMode, setAuthMode] = useState<"query" | "bearer">("query");
+  const [authMode, setAuthMode] = useState<"query" | "bearer" | "headers" | "appToken">("query");
   const [companyId, setCompanyId] = useState<string>("");
   const [username, setUsername] = useState<string>("");
   const [normalShiftRegex, setNormalShiftRegex] = useState<string>("normal");
@@ -96,6 +97,10 @@ export default function Settings() {
   const [endSkills, setEndSkills] = useState<string>("Settings_Skills");
 
   const [hasToken, setHasToken] = useState(false);
+  const [hasLegacyToken, setHasLegacyToken] = useState(false);
+  const [hasApiToken, setHasApiToken] = useState(false);
+  const [hasUserToken, setHasUserToken] = useState(false);
+  const [hasPassword, setHasPassword] = useState(false);
   const [hasBqJson, setHasBqJson] = useState(false);
 
   const [twoWayEnabled, setTwoWayEnabled] = useState(false);
@@ -145,6 +150,10 @@ export default function Settings() {
       setBqSalesTable(BIGQUERY_SALES_TABLE_ID);
 
       setHasToken(Boolean(data.secrets?.hasCommusoftAuth ?? data.secrets?.hasCommusoftToken));
+      setHasLegacyToken(Boolean(data.secrets?.hasCommusoftToken));
+      setHasApiToken(Boolean(data.secrets?.hasCommusoftApiToken));
+      setHasUserToken(Boolean(data.secrets?.hasCommusoftUserToken));
+      setHasPassword(Boolean(data.secrets?.hasCommusoftPassword));
       setHasBqJson(data.secrets?.hasBigQueryServiceAccountJson || false);
 
       setTwoWayEnabled(s.twoWaySync?.enabled || false);
@@ -219,6 +228,7 @@ export default function Settings() {
             shiftSchedules: endShiftSchedules,
             mappingSkills: endMappingSkills,
             skills: endSkills,
+            diary: "v1/diaryevents",
           },
         },
         bigquery: {
@@ -298,11 +308,42 @@ export default function Settings() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label>Auth Mode</Label>
+            <Select value={authMode} onValueChange={(v) => setAuthMode(v as any)}>
+              <SelectTrigger data-testid="select-auth-mode">
+                <SelectValue placeholder="Select auth mode" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="appToken">App token (getToken)</SelectItem>
+                <SelectItem value="headers">Headers (application + user token)</SelectItem>
+                <SelectItem value="query">Query token (legacy)</SelectItem>
+                <SelectItem value="bearer">Bearer token</SelectItem>
+              </SelectContent>
+            </Select>
+            <div className="text-xs text-muted-foreground">
+              Recommended: <code>App token (getToken)</code>. Base URL should be <code>https://app.commusoft.co.uk/webservice_dev.php/api</code>.
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Base URL</Label>
+            <Input
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder="https://app.commusoft.co.uk/webservice_dev.php/api"
+              data-testid="input-base-url"
+            />
+            <div className="text-xs text-muted-foreground">
+              Must include <code>/api</code>. The connector will call diary endpoints under <code>/api/v1/diaryevents</code>.
+            </div>
+          </div>
+
           <div className="flex items-center justify-between rounded-lg border p-3">
             <div>
-              <div className="font-medium">Application Token</div>
+              <div className="font-medium">Secrets Status</div>
               <div className="text-sm text-muted-foreground">
-                {hasToken ? "Configured" : "Not configured - add via Secrets panel"}
+                {hasToken ? "Configured" : "Missing - add via Secrets panel"}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -324,16 +365,12 @@ export default function Settings() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-lg border p-3">
-            <div>
-              <div className="font-medium">Password</div>
-              <div className="text-sm text-muted-foreground">
-                COMMUSOFT_PASSWORD
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-5 w-5 text-green-500" />
-            </div>
+          <div className="text-xs text-muted-foreground bg-muted p-3 rounded-lg space-y-1">
+            <div className="font-medium text-sm">Required secrets (Replit Secrets / env vars)</div>
+            <div><code>appToken</code>: <code>COMMUSOFT_API_TOKEN</code> + <code>COMMUSOFT_PASSWORD</code> {hasApiToken && hasPassword ? "✓" : "✗"}</div>
+            <div><code>headers</code>: <code>COMMUSOFT_API_TOKEN</code> + <code>COMMUSOFT_USER_TOKEN</code> {hasApiToken && hasUserToken ? "✓" : "✗"}</div>
+            <div><code>query</code>: <code>COMMUSOFT_TOKEN</code> {hasLegacyToken ? "✓" : "✗"}</div>
+            <div className="pt-1">Current: API token {hasApiToken ? "✓" : "✗"}, user token {hasUserToken ? "✓" : "✗"}, password {hasPassword ? "✓" : "✗"}.</div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -361,7 +398,7 @@ export default function Settings() {
             <Button 
               variant="outline" 
               onClick={handleTestConnection} 
-              disabled={isTesting || !hasToken}
+              disabled={isTesting || !hasToken || !baseUrl.trim()}
               data-testid="button-test-connection"
             >
               {isTesting ? (

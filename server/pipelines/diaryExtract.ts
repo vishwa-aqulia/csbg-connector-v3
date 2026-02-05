@@ -118,6 +118,99 @@ function asNumber(v: any): number | null {
 }
 
 // ============================================================================
+// OPTIONAL: JOB SKILLS OVERRIDES (to avoid guessing)
+// ============================================================================
+
+type JobSkillsOverrides = {
+  byJobId: Map<number, string>;
+  byJobDescriptionId: Map<number, string>;
+};
+
+function normalizeSkillsCsvOverride(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) {
+    const tokens = value.map((v) => String(v).trim()).filter(Boolean);
+    return Array.from(new Set(tokens)).join(", ");
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return ""; // explicit override to empty (no requirement)
+    const tokens = trimmed
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    return Array.from(new Set(tokens)).join(", ");
+  }
+  return null;
+}
+
+function loadJobSkillsOverridesFromEnv(warnings: string[]): JobSkillsOverrides {
+  const empty: JobSkillsOverrides = { byJobId: new Map(), byJobDescriptionId: new Map() };
+  const raw = process.env.JOB_SKILLS_OVERRIDES_JSON;
+  if (!raw) return empty;
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      warnings.push("JOB_SKILLS_OVERRIDES_JSON is set but is not a JSON object.");
+      return empty;
+    }
+
+    const jobIdObj = (parsed as any).jobId ?? (parsed as any).job_id ?? null;
+    const jobDescObj =
+      (parsed as any).jobDescriptionId ?? (parsed as any).job_description_id ?? (parsed as any).jobDescriptions ?? null;
+
+    const byJobId = new Map<number, string>();
+    const byJobDescriptionId = new Map<number, string>();
+
+    if (jobIdObj && typeof jobIdObj === "object") {
+      for (const [k, v] of Object.entries(jobIdObj as Record<string, unknown>)) {
+        const id = Number(k);
+        if (!Number.isFinite(id) || id <= 0) continue;
+        const norm = normalizeSkillsCsvOverride(v);
+        if (norm === null) continue;
+        byJobId.set(Math.trunc(id), norm);
+      }
+    }
+
+    if (jobDescObj && typeof jobDescObj === "object") {
+      for (const [k, v] of Object.entries(jobDescObj as Record<string, unknown>)) {
+        const id = Number(k);
+        if (!Number.isFinite(id) || id <= 0) continue;
+        const norm = normalizeSkillsCsvOverride(v);
+        if (norm === null) continue;
+        byJobDescriptionId.set(Math.trunc(id), norm);
+      }
+    }
+
+    if (byJobId.size || byJobDescriptionId.size) {
+      warnings.push(
+        `JOB_SKILLS_OVERRIDES_LOADED: jobId=${byJobId.size}, jobDescriptionId=${byJobDescriptionId.size}`,
+      );
+    }
+
+    return { byJobId, byJobDescriptionId };
+  } catch (e: any) {
+    warnings.push(`JOB_SKILLS_OVERRIDES_JSON parse failed: ${e?.message || String(e)}`);
+    return empty;
+  }
+}
+
+function applyJobSkillsOverride(
+  overrides: JobSkillsOverrides,
+  jobId: number | null,
+  jobDescriptionId: number | null,
+): { value: string; source: string } | null {
+  if (jobId !== null && overrides.byJobId.has(jobId)) {
+    return { value: overrides.byJobId.get(jobId) ?? "", source: `jobId:${jobId}` };
+  }
+  if (jobDescriptionId !== null && overrides.byJobDescriptionId.has(jobDescriptionId)) {
+    return { value: overrides.byJobDescriptionId.get(jobDescriptionId) ?? "", source: `jobDescriptionId:${jobDescriptionId}` };
+  }
+  return null;
+}
+
+// ============================================================================
 // CSV-BASED SKILL LOOKUP (Job Description → Skill mapping from Commusoft CSV exports)
 // ============================================================================
 
@@ -217,9 +310,97 @@ function loadCsvSkillMapping(): CsvSkillMapping | null {
   }
 }
 
+// ============================================================================
+// SIMPLE CSV OVERRIDE: job description text -> job_skills CSV string
+// File: .data/JobSkillsLookup.csv with headers: job_description, job_skills
+// This is the most direct way to satisfy "Job description lookup in CSV" without inference.
+// ============================================================================
+
+let jobSkillsLookupCache: Map<string, string> | null = null;
+
+function normalizeJobDescKey(s: string): string {
+  return String(s || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+function loadJobSkillsLookupCsv(): Map<string, string> {
+  if (jobSkillsLookupCache) return jobSkillsLookupCache;
+
+  const out = new Map<string, string>();
+
+  const parseCsvLine = (line: string): string[] => {
+    const result: string[] = [];
+    let current = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        // Handle escaped quote
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+        continue;
+      }
+      if (ch === "," && !inQuotes) {
+        result.push(current.trim());
+        current = "";
+        continue;
+      }
+      current += ch;
+    }
+
+    result.push(current.trim());
+    return result;
+  };
+
+  try {
+    const dataDir = path.join(process.cwd(), ".data");
+    const file = path.join(dataDir, "JobSkillsLookup.csv");
+    if (!fs.existsSync(file)) {
+      jobSkillsLookupCache = out;
+      return out;
+    }
+
+    const content = fs.readFileSync(file, "utf8");
+    const lines = content.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length <= 1) {
+      jobSkillsLookupCache = out;
+      return out;
+    }
+
+    const header = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
+    const idxDesc = header.indexOf("job_description");
+    const idxSkills = header.indexOf("job_skills");
+    if (idxDesc < 0 || idxSkills < 0) {
+      jobSkillsLookupCache = out;
+      return out;
+    }
+
+    for (const line of lines.slice(1)) {
+      // Quote-aware CSV parsing: job_skills itself may contain commas and must be quoted in the CSV.
+      const parts = parseCsvLine(line);
+      const desc = (parts[idxDesc] || "").trim();
+      const skills = (parts[idxSkills] || "").trim();
+      if (!desc) continue;
+      out.set(normalizeJobDescKey(desc), skills);
+    }
+  } catch (e) {
+    // swallow - lookup is optional
+  }
+
+  jobSkillsLookupCache = out;
+  return out;
+}
+
 /**
  * Look up skill from job description name using CSV mappings
- * Returns the first skill name if found, null otherwise
+ * Returns a comma-separated list of skills (exact casing) if found, null otherwise.
  */
 function lookupSkillFromCsv(jobDescriptionName: string | null | undefined): string | null {
   if (!jobDescriptionName) return null;
@@ -237,16 +418,10 @@ function lookupSkillFromCsv(jobDescriptionName: string | null | undefined): stri
   // Try exact match first
   const skills = mapping.jobDescriptionNameToSkillNames.get(normalized);
   if (skills && skills.length > 0) {
-    return skills[0]; // Return first skill
+    const uniq = Array.from(new Set(skills.map(s => String(s).trim()).filter(Boolean)));
+    return uniq.length > 0 ? uniq.join(", ") : null;
   }
-  
-  // Try partial match (in case of slight variations)
-  for (const [key, skillNames] of Array.from(mapping.jobDescriptionNameToSkillNames.entries())) {
-    if (key.includes(normalized) || normalized.includes(key)) {
-      return skillNames[0];
-    }
-  }
-  
+
   return null;
 }
 
@@ -484,10 +659,36 @@ async function checkJobParts(
 
   try {
     // We only need a boolean. Pull the first record (if any) to minimise payload.
-    // NOTE: Passing count=true returns a count header (not a JSON body), so CommusoftClient
-    // would see "[]" and we'd incorrectly think there are no parts.
-    const result = await commusoft.list(`customers/${customerId}/jobs/${jobId}/jobparts`, { page: 1, per_page: 1 });
-    const hasParts = result.length > 0;
+    // Commusoft API has had multiple variants of parts endpoints; try a small candidate set.
+    // No lies: we return true only when an endpoint responds successfully with a non-empty record list.
+    const candidates = [
+      `customers/${customerId}/jobs/${jobId}/jobparts`,
+      `customers/${customerId}/jobs/${jobId}/jobParts`,
+      `customers/${customerId}/jobs/${jobId}/parts`,
+      `jobs/${jobId}/jobparts`,
+      `jobs/${jobId}/parts`,
+    ];
+
+    let hasParts = false;
+    let resolved: string | null = null;
+    for (const endpoint of candidates) {
+      try {
+        const result = await commusoft.list(endpoint, { page: 1, per_page: 1, limit: 1 });
+        hasParts = result.length > 0;
+        resolved = endpoint;
+        break;
+      } catch (e: any) {
+        const msg = e?.message || String(e);
+        // try next endpoint on 404/405; surface other failures as warnings
+        if (!msg.includes("404") && !msg.includes("405")) {
+          warnings.push(`PARTS_ENDPOINT_ERROR: ${endpoint} - ${msg.slice(0, 120)}`);
+        }
+      }
+    }
+
+    if (!resolved) {
+      warnings.push(`PARTS_ENDPOINT_UNRESOLVED: jobId=${jobId} customerId=${customerId}`);
+    }
     setCache(cacheKey, hasParts, 5 * 60 * 1000);
     return hasParts;
   } catch (err: any) {
@@ -825,13 +1026,15 @@ export async function buildDiaryExtractPreview(
   fromDate?: string,
   toDate?: string,
   previewLimit?: number,
-  options?: { skipPartsCheck?: boolean; skipJobEnrichmentApi?: boolean }
+  options?: { skipPartsCheck?: boolean; skipJobEnrichmentApi?: boolean; strictScheduledMinutes?: boolean }
 ): Promise<DiaryExtractPreview> {
   const skipPartsCheck = options?.skipPartsCheck ?? true; // Skip by default for faster preview
   const skipJobEnrichmentApi = options?.skipJobEnrichmentApi ?? false;
+  const strictScheduledMinutes = options?.strictScheduledMinutes ?? false;
   const warnings: string[] = [];
   const missingFromApi: string[] = [];
   const missingFields: MissingFieldEntry[] = [];
+  const jobSkillsOverrides = loadJobSkillsOverridesFromEnv(warnings);
 
   // Date range: TODAY onwards with LOOKAHEAD_DAYS env var (default 90 for performance)
   // 90 days = ~13 weekly chunks, keeps API calls manageable
@@ -857,14 +1060,17 @@ export async function buildDiaryExtractPreview(
   // Check if mappingskills is available (it's not - this is a known limitation)
   const mappingSkillsProbe = endpointProbeResults.get('mappingskills');
   if (!mappingSkillsProbe?.available) {
-    console.log('[DiaryExtract] NOTE: No mappingskills endpoint. Will derive job_skills from job.selectedSkill (if returned) or job description default values.');
+    console.log(
+      '[DiaryExtract] NOTE: No mappingskills endpoint. job_skills will be best-effort from API fields (selectedSkill/skillId), job description defaults, optional CSV exports (MappingSkills.csv), or JOB_SKILLS_OVERRIDES_JSON.',
+    );
     missingFields.push({
       field: 'job_skills',
       endpointsTried: [
         { endpoint: 'mappingskills', status: mappingSkillsProbe?.status || 404 },
         { endpoint: 'skills/{id}/jobs', status: 404 }
       ],
-      reason: 'Commusoft API does not expose full job-skill mappings (MappingSkills table / tableType=31). Connector will attempt a single skill via job.selectedSkill and/or jobdescriptions/{id}/defaultjobvalues. If you rely on multiple required skills per job, Commusoft will need to expose a dedicated endpoint.'
+      reason:
+        'Commusoft API does not expose full job→skill mappings (MappingSkills table / tableType=31). This Connector can populate job_skills from explicit API fields (selectedSkill/skillId) and job description defaults; for multi-skill accuracy, provide CSV exports (MappingSkills.csv) and/or set JOB_SKILLS_OVERRIDES_JSON. Otherwise job_skills may be empty and the Scheduler will treat the job as having no skill requirement.',
     });
   }
 
@@ -873,6 +1079,10 @@ export async function buildDiaryExtractPreview(
   // -------------------------------------------------------------------------
   const jobDescriptionsCache = await ensureJobDescriptionsCache(commusoft, warnings);
   console.log(`[DiaryExtract] Job descriptions cache ready: ${jobDescriptionsCache.size} entries`);
+  const jobSkillsLookup = loadJobSkillsLookupCsv();
+  if (jobSkillsLookup.size > 0) {
+    warnings.push(`JOB_SKILLS_LOOKUP_CSV_LOADED: ${jobSkillsLookup.size}`);
+  }
 
   // -------------------------------------------------------------------------
   // STEP 1: Fetch users for name/surname lookup
@@ -1033,7 +1243,11 @@ export async function buildDiaryExtractPreview(
     const scheduled_minutes =
       scheduledMinutesRaw !== null && scheduledMinutesRaw > 0 ? Math.round(scheduledMinutesRaw) : null;
     if (scheduled_minutes === null) {
-      warnings.push(`MISSING_SCHEDULED_MINUTES: diary_id=${diary_id} from="${from_datetime}" to="${to_datetime}"`);
+      const msg = `MISSING_SCHEDULED_MINUTES: diary_id=${diary_id} from="${from_datetime}" to="${to_datetime}"`;
+      warnings.push(msg);
+      if (strictScheduledMinutes) {
+        throw new Error(msg);
+      }
     }
     
     // Engineer
@@ -1078,15 +1292,16 @@ export async function buildDiaryExtractPreview(
         // Try parsing as number
         const numericType = parseInt(typeLower, 10);
         event_type = Number.isFinite(numericType) ? numericType : 0;
-        isJobEvent = numericType === 2;
-        if (isJobEvent) eventsByType.job++;
+        isJobEvent = numericType === 1 || numericType === 2 || numericType === 3;
+        if (numericType === 3) eventsByType.opportunity++;
+        else if (numericType === 1 || numericType === 2) eventsByType.job++;
         else eventsByType.normal++;
       }
     } else if (typeof typeValue === 'number') {
       event_type = typeValue;
-      isJobEvent = typeValue === 2;
-      if (isJobEvent) eventsByType.job++;
-      else if (typeValue === 3) eventsByType.opportunity++;
+      isJobEvent = typeValue === 1 || typeValue === 2 || typeValue === 3;
+      if (typeValue === 3) eventsByType.opportunity++;
+      else if (typeValue === 1 || typeValue === 2) eventsByType.job++;
       else eventsByType.normal++;
     } else {
       eventsByType.normal++;
@@ -1105,6 +1320,11 @@ export async function buildDiaryExtractPreview(
     // table_pk_id - Extract from redirectDetails.jobId for job-linked events
     const table_pk_id = asNumber(redirectDetails.jobId) 
       ?? asNumber(getAny(d, ["table_pk_id", "tablePkId", "TablePKID", "jobId", "job_id"]));
+
+    // If the event is linked to a job/estimate row, treat it as a job event even if the `type` field is inconsistent.
+    if (table_pk_id !== null) {
+      isJobEvent = true;
+    }
     
     // -----------------------------------------------------------------------
     // LOCKED LOGIC:
@@ -1115,7 +1335,16 @@ export async function buildDiaryExtractPreview(
     // Convert to number, default to 0 for jobs, 3 for non-jobs
     let locked: number;
     if (apiLockValue !== null && apiLockValue !== undefined) {
-      locked = typeof apiLockValue === 'number' ? apiLockValue : parseInt(String(apiLockValue), 10) || 0;
+      if (typeof apiLockValue === 'number') {
+        locked = apiLockValue;
+      } else if (typeof apiLockValue === 'boolean') {
+        locked = apiLockValue ? 3 : 0;
+      } else {
+        const s = String(apiLockValue).trim().toLowerCase();
+        if (s === 'true' || s === 'yes' || s === 'locked') locked = 3;
+        else if (s === 'false' || s === 'no' || s === 'unlocked') locked = 0;
+        else locked = parseInt(s, 10) || 0;
+      }
     } else {
       // Default: non-job events are fully locked (3), job events are unlocked (0)
       locked = isJobEvent ? 0 : 3;
@@ -1345,6 +1574,12 @@ export async function buildDiaryExtractPreview(
           // Uses exported Commusoft CSV files (MappingSkills.csv, Settings_Jobdescriptions.csv, Settings_Skills.csv)
           // This is the authoritative source for job skills - no text inference fallback
           if (!job_skills && jobData.jobDescriptionText) {
+            // First: explicit lookup table by job description text
+            const direct = jobSkillsLookup.get(normalizeJobDescKey(jobData.jobDescriptionText));
+            if (direct !== undefined) {
+              job_skills = String(direct || "").trim();
+            }
+
             const csvSkill = lookupSkillFromCsv(jobData.jobDescriptionText);
             if (csvSkill) {
               job_skills = csvSkill;
@@ -1396,6 +1631,15 @@ export async function buildDiaryExtractPreview(
       // Track missing customer data
       if (!customer_first_name && !customer_surname) {
         missingCustomerData++;
+      }
+    }
+
+    // Optional hard overrides: avoids guessing when Commusoft API doesn't expose full mappings.
+    if (isJobEvent) {
+      const ov = applyJobSkillsOverride(jobSkillsOverrides, table_pk_id, job_description_id);
+      if (ov) {
+        job_skills = ov.value;
+        warnings.push(`JOB_SKILLS_OVERRIDE_APPLIED: diary_id=${diary_id} ${ov.source}`);
       }
     }
     

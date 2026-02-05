@@ -38,10 +38,10 @@ export interface EngineerRow {
 
 // ============================================================================
 // OPTIONAL GEOCODING - Convert postcodes to lat/long via postcodes.io
-// Disabled by default, enable via ENABLE_GEOCODING=true env var
+// Enabled by default (set ENABLE_GEOCODING=false to disable).
 // ============================================================================
 
-const ENABLE_GEOCODING = (process.env.ENABLE_GEOCODING || 'false').toLowerCase() === 'true';
+const ENABLE_GEOCODING = (process.env.ENABLE_GEOCODING ?? 'true').toLowerCase() === 'true';
 const geocodeCache = new Map<string, { lat: number; lng: number } | null>();
 
 async function geocodePostcode(postcode: string): Promise<{ lat: number; lng: number } | null> {
@@ -246,8 +246,28 @@ function stripQuotes(val: string): string {
   return v.trim();
 }
 
-// Load user postcodes from CSV file (fallback when API doesn't return them)
-function loadUserPostcodesFromCSV(): Map<number, string> {
+type UsersCsvRow = {
+  postcode?: string;
+  latitude?: number;
+  longitude?: number;
+  shiftId?: number;
+};
+
+function getHeaderCI(row: Record<string, string>, header: string): string {
+  const lower = header.toLowerCase();
+  for (const [k, v] of Object.entries(row)) {
+    if (k.toLowerCase() === lower) return v;
+  }
+  return "";
+}
+
+function toNumberOrNull(v: string): number | null {
+  const n = Number(String(v || "").trim());
+  return Number.isFinite(n) ? n : null;
+}
+
+// Load user enrichment from CSV file (fallback when API doesn't return them)
+function loadUsersFromCSV(): Map<number, UsersCsvRow> {
   const csvPath = path.join(process.cwd(), '.data', 'Users.csv');
   
   if (!fs.existsSync(csvPath)) {
@@ -257,21 +277,39 @@ function loadUserPostcodesFromCSV(): Map<number, string> {
   
   const content = fs.readFileSync(csvPath, 'utf-8');
   const rows = parseCSV(content);
-  console.log(`[Engineers] Loaded ${rows.length} user rows from CSV for postcode lookup`);
+  console.log(`[Engineers] Loaded ${rows.length} user rows from CSV for enrichment`);
   
-  const postcodeMap = new Map<number, string>();
+  const out = new Map<number, UsersCsvRow>();
   
   for (const row of rows) {
-    const userId = parseInt(row['ID'] || '0', 10);
-    const postcode = stripQuotes(row['Postcode'] || '');
-    
-    if (userId && postcode) {
-      postcodeMap.set(userId, postcode);
-    }
+    const userId = parseInt(getHeaderCI(row, 'ID') || '0', 10);
+    if (!userId) continue;
+
+    const postcode = stripQuotes(getHeaderCI(row, 'Postcode') || getHeaderCI(row, 'Post Code') || getHeaderCI(row, 'postcode') || '');
+    const lat = toNumberOrNull(stripQuotes(getHeaderCI(row, 'Latitude') || getHeaderCI(row, 'Lat') || getHeaderCI(row, 'latitude') || ''));
+    const lng = toNumberOrNull(stripQuotes(getHeaderCI(row, 'Longitude') || getHeaderCI(row, 'Lng') || getHeaderCI(row, 'longitude') || ''));
+
+    const shiftId =
+      toNumberOrNull(
+        stripQuotes(
+          getHeaderCI(row, 'SettingsEngineerShiftId') ||
+            getHeaderCI(row, 'Settings_Engineer_Shift_Id') ||
+            getHeaderCI(row, 'SettingsEngineerShiftID') ||
+            getHeaderCI(row, 'EngineerShiftId') ||
+            '',
+        ),
+      ) ?? null;
+
+    out.set(userId, {
+      postcode: postcode || undefined,
+      latitude: lat ?? undefined,
+      longitude: lng ?? undefined,
+      shiftId: shiftId ?? undefined,
+    });
   }
   
-  console.log(`[Engineers] Built postcode map with ${postcodeMap.size} entries from CSV`);
-  return postcodeMap;
+  console.log(`[Engineers] Built Users.csv enrichment map with ${out.size} entries`);
+  return out;
 }
 
 // Load shift schedules from CSV file
@@ -508,8 +546,7 @@ export async function buildEngineersPreview(
   warnings.push('API_GAP: Engineer lat/long - not exposed via API, use postcode geocoding');
   
   // Postcodes: API-only (no CSV fallback unless explicitly enabled)
-  // CSV fallback removed per requirement to minimize CSV dependency
-  const postcodesFromCSV = new Map<number, string>(); // Empty - no CSV fallback
+  const usersFromCSV = loadUsersFromCSV();
   
   // ========== SKILLS FROM API ==========
   // Build engineer→skills map from /skills and /skills/{id}/users endpoints
@@ -599,10 +636,8 @@ export async function buildEngineersPreview(
     
     // Fallback to CSV postcode if API didn't return one
     if (!postcode && engineer_id > 0) {
-      const csvPostcode = postcodesFromCSV.get(engineer_id);
-      if (csvPostcode) {
-        postcode = csvPostcode;
-      }
+      const csvPostcode = usersFromCSV.get(engineer_id)?.postcode;
+      if (csvPostcode) postcode = csvPostcode;
     }
 
     const mobile = String(getAny(u, ["mobile", "Mobile", "MobilePhone", "mobilephone"]) ?? "").trim() || null;
@@ -634,6 +669,19 @@ export async function buildEngineersPreview(
         }
       }
     }
+    // If API didn't include shift object, fall back to Users.csv shift id
+    if (!shift_id && engineer_id > 0) {
+      const csvShiftId = usersFromCSV.get(engineer_id)?.shiftId;
+      if (csvShiftId) {
+        shift_id = csvShiftId;
+        shiftCount++;
+        const fetchedSchedule = schedulesByShift.get(shift_id);
+        if (fetchedSchedule) {
+          shiftSchedule = fetchedSchedule;
+          shiftScheduleCount++;
+        }
+      }
+    }
 
     // Get skills from API first (preferred), then CSV as fallback
     const apiSkills = engineer_id > 0 ? (engineerSkillsMap.get(engineer_id) || []) : [];
@@ -649,8 +697,8 @@ export async function buildEngineersPreview(
       surname,
       address_line1,
       postcode,
-      latitude: null as number | null,  // Set after geocoding
-      longitude: null as number | null, // Set after geocoding
+      latitude: (engineer_id > 0 ? (usersFromCSV.get(engineer_id)?.latitude ?? null) : null) as number | null,  // CSV or geocoded
+      longitude: (engineer_id > 0 ? (usersFromCSV.get(engineer_id)?.longitude ?? null) : null) as number | null, // CSV or geocoded
       town,
       county,
       mobile,
@@ -678,7 +726,8 @@ export async function buildEngineersPreview(
     console.log(`[Engineers] Geocoding enabled - converting postcodes to lat/long...`);
     let geocodedCount = 0;
     for (const row of rows) {
-      if (row.postcode) {
+      // Respect CSV-provided coordinates when present
+      if (row.postcode && (!Number.isFinite(row.latitude as any) || !Number.isFinite(row.longitude as any))) {
         const coords = await geocodePostcode(row.postcode);
         if (coords) {
           row.latitude = coords.lat;
@@ -692,12 +741,11 @@ export async function buildEngineersPreview(
     console.log(`[Engineers] Geocoding disabled - set ENABLE_GEOCODING=true to enable`);
   }
   
-  // Filter to only include engineers with skills assigned (as per user requirement)
-  const rowsWithSkills = rows.filter((r) => r.skills_array.length > 0);
+  // Include all active engineers in users_shifts.
+  // If an engineer has no skills assigned in Commusoft, `skills` will be an empty string (scheduler treats empty job_skills as “any engineer”).
+  const limited = typeof previewLimit === "number" ? rows.slice(0, previewLimit) : rows.slice(0, settings.previewLimit);
 
-  const limited = typeof previewLimit === "number" ? rowsWithSkills.slice(0, previewLimit) : rowsWithSkills.slice(0, settings.previewLimit);
-
-  console.log(`[Engineers] RESULTS - Built ${rows.length} total, ${rowsWithSkills.length} with skills (filtered):`);
+  console.log(`[Engineers] RESULTS - Built ${rows.length} engineers:`);
   console.log(`  - ${addressCount} with addresses`);
   console.log(`  - ${postcodeCount} with postcodes`);
   console.log(`  - ${shiftCount} with shift IDs`);
@@ -708,7 +756,7 @@ export async function buildEngineersPreview(
     rows: limited,
     stats: {
       usersFetched: users.length,
-      engineersIncluded: rowsWithSkills.length,
+      engineersIncluded: rows.length,
       skillsLinked: skillsCount,
       shiftsLinked: shiftCount,
       addressesFound: addressCount,

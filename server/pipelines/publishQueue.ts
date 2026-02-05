@@ -371,7 +371,15 @@ export async function runPublishQueuePipeline(settings: AppSettings, commusoft: 
     };
   }
 
-  const diaryEndpoint = cleanEndpointSegment(settings.commusoft.endpoints.diary || "v1/diaryevents");
+  // Non-negotiable Commusoft diaryevents endpoint.
+  // Base URL already includes `/api`, so the configured segment must be `v1/diaryevents`.
+  const configuredDiaryEndpoint = cleanEndpointSegment(settings.commusoft.endpoints.diary || "v1/diaryevents");
+  const diaryEndpoint = "v1/diaryevents";
+  if (configuredDiaryEndpoint !== diaryEndpoint) {
+    console.warn(
+      `[PublishQueue] Ignoring configured diary endpoint "${configuredDiaryEndpoint}". Using non-negotiable "${diaryEndpoint}".`,
+    );
+  }
   const timeZone = settings.pipelines?.publishQueue?.timezone || "Europe/London";
 
   let claimed = 0;

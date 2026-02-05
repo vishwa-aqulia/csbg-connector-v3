@@ -17,8 +17,10 @@ function Router() {
   const [location, setLocation] = useLocation();
 
   useEffect(() => {
-    if (location === "/setup") return;
-    if (!isFirstRunComplete()) setLocation("/setup");
+    if (isFirstRunComplete()) return;
+    // Only auto-redirect when landing on the main pipelines view.
+    // Allow navigating to /settings during first-run to configure Commusoft + BigQuery.
+    if (location === "/" || location === "/connections") setLocation("/setup");
   }, [location, setLocation]);
 
   return (

@@ -21,11 +21,20 @@ export async function generateUserToken(
     return cachedUserToken.token;
   }
 
-  // Build getToken URL - if baseUrl already has /v1, use it directly
+  // Build getToken URL.
+  // The connector expects Commusoft baseUrl to include `/api` (e.g. https://app.commusoft.co.uk/webservice_dev.php/api).
+  // The getToken endpoint is under `/api/v1/getToken`.
   const base = stripTrailingSlashes(baseUrl);
-  const url = /\/v1\/?$/i.test(base) 
-    ? `${base.replace(/\/v1\/?$/i, '')}/v1/getToken`
-    : `${base}/getToken`;
+  const url = (() => {
+    // If user configured baseUrl as ".../api/v1", append "/getToken"
+    if (/\/api\/v1\/?$/i.test(base)) return `${base.replace(/\/+$/, "")}/getToken`;
+    // If baseUrl ends with ".../api", append "/v1/getToken"
+    if (/\/api\/?$/i.test(base)) return `${base.replace(/\/+$/, "")}/v1/getToken`;
+    // Fallback: if baseUrl ends with ".../v1", append "/getToken"
+    if (/\/v1\/?$/i.test(base)) return `${base.replace(/\/+$/, "")}/getToken`;
+    // Last resort: append "/v1/getToken"
+    return `${base}/v1/getToken`;
+  })();
   
   // API Blueprint specifies JSON body with these exact camelCase parameters
   const body = JSON.stringify({

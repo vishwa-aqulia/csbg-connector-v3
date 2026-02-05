@@ -61,11 +61,13 @@ interface CommusoftCredentials {
 }
 
 function parseCommusoftToken(): CommusoftCredentials {
-  const appToken = process.env.COMMUSOFT_API_TOKEN || process.env.COMMUSOFT_TOKEN || "";
+  const appToken = process.env.COMMUSOFT_API_TOKEN || "";
   const userToken = process.env.COMMUSOFT_USER_TOKEN || "";
   const password = process.env.COMMUSOFT_PASSWORD || "";
-  const companyId = process.env.COMMUSOFT_COMPANY_ID ? parseInt(process.env.COMMUSOFT_COMPANY_ID, 10) : undefined;
-  const username = process.env.COMMUSOFT_USERNAME || "";
+  const legacyToken = process.env.COMMUSOFT_TOKEN || "";
+  const envUsername = process.env.COMMUSOFT_USER || process.env.COMMUSOFT_USERNAME || "";
+  const envCompanyIdRaw = process.env.COMMUSOFT_CLIENT_ID || process.env.COMMUSOFT_COMPANY_ID || "";
+  const envCompanyId = envCompanyIdRaw ? Number(envCompanyIdRaw) : undefined;
   
   // Two-token header auth: both applicationToken and userToken provided
   if (appToken && userToken) {
@@ -76,29 +78,29 @@ function parseCommusoftToken(): CommusoftCredentials {
     };
   }
   
-  // AppToken mode: need to generate user token from app token + password + credentials
-  if (appToken && password && companyId && username) {
+  // AppToken mode: need to generate user token from app token + password
+  if (appToken && password) {
     return {
-      token: appToken,
+      token: legacyToken || userToken,
+      company_id: Number.isFinite(envCompanyId as any) ? (envCompanyId as number) : undefined,
+      username: envUsername || undefined,
       applicationToken: appToken,
       password: password,
-      company_id: companyId,
-      username: username,
     };
   }
   
-  // Check if we have any token at all
-  if (!appToken) {
-    throw new Error("COMMUSOFT_TOKEN or COMMUSOFT_API_TOKEN is not set (Replit Secrets / env var).");
+  // Legacy token - either a direct user token or JSON format
+  if (!legacyToken && !appToken && !userToken) {
+    throw new Error("COMMUSOFT_API_TOKEN or COMMUSOFT_TOKEN is not set (Replit Secrets / env var).");
   }
   
   try {
-    const parsed = JSON.parse(appToken);
+    const parsed = JSON.parse(legacyToken);
     if (typeof parsed === "object" && parsed.token) {
       return {
         token: parsed.token,
-        company_id: parsed.company_id,
-        username: parsed.username,
+        company_id: parsed.company_id ?? (Number.isFinite(envCompanyId as any) ? (envCompanyId as number) : undefined),
+        username: parsed.username ?? (envUsername || undefined),
         applicationToken: appToken || undefined,
       };
     }
@@ -106,10 +108,10 @@ function parseCommusoftToken(): CommusoftCredentials {
   }
   
   return { 
-    token: appToken,
-    applicationToken: appToken,
-    company_id: companyId,
-    username: username,
+    token: legacyToken || userToken,
+    company_id: Number.isFinite(envCompanyId as any) ? (envCompanyId as number) : undefined,
+    username: envUsername || undefined,
+    applicationToken: appToken || undefined,
   };
 }
 
@@ -127,15 +129,33 @@ export function getCommusoftClient(settings: AppSettings): CommusoftClient {
     });
   }
   
-  // Use appToken mode with auto-generation if we have all the credentials
-  // Either explicitly set to appToken mode, or if we have all credentials and password
-  if (creds.applicationToken && creds.password && creds.company_id && creds.username) {
+  // App-token flow: generate a user token via /api/v1/getToken (recommended).
+  // Supports either COMMUSOFT_API_TOKEN or (legacy) COMMUSOFT_TOKEN as the application token.
+  if (mode === "appToken") {
+    const applicationToken = creds.applicationToken || process.env.COMMUSOFT_TOKEN || "";
+    const password = creds.password || process.env.COMMUSOFT_PASSWORD || "";
+    if (!applicationToken || !password) {
+      throw new Error(
+        "Commusoft authMode=appToken requires COMMUSOFT_API_TOKEN (or COMMUSOFT_TOKEN) and COMMUSOFT_PASSWORD.",
+      );
+    }
+
+    const envCompanyIdRaw = process.env.COMMUSOFT_CLIENT_ID || process.env.COMMUSOFT_COMPANY_ID || "";
+    const envCompanyId = envCompanyIdRaw ? Number(envCompanyIdRaw) : undefined;
+    const companyId =
+      settings.commusoft.companyId ||
+      creds.company_id ||
+      (Number.isFinite(envCompanyId as any) ? (envCompanyId as number) : undefined) ||
+      14377;
+
+    const envUsername = process.env.COMMUSOFT_USER || process.env.COMMUSOFT_USERNAME || "";
+    const username = settings.commusoft.username || creds.username || envUsername || "Matthews";
     return new CommusoftClient(settings.commusoft.baseUrl, {
       mode: "appToken",
-      applicationToken: creds.applicationToken!,
-      companyId: creds.company_id,
-      username: creds.username,
-      password: creds.password!,
+      applicationToken,
+      companyId,
+      username,
+      password,
     });
   }
   
@@ -236,10 +256,13 @@ export async function runEngineersToBigQuery(settings: AppSettings) {
     { name: "surname", type: "STRING" },
     { name: "addressLine1", type: "STRING" },
     { name: "postcode", type: "STRING" },
+    { name: "latitude", type: "FLOAT" },
+    { name: "longitude", type: "FLOAT" },
     { name: "mobile", type: "STRING" },
     { name: "telephone", type: "STRING" },
     { name: "userType", type: "STRING" },
     { name: "shiftName", type: "STRING" },
+    { name: "shiftId", type: "INTEGER" },
     { name: "mondayStart", type: "STRING" },
     { name: "mondayEnd", type: "STRING" },
     { name: "tuesdayStart", type: "STRING" },
@@ -260,6 +283,21 @@ export async function runEngineersToBigQuery(settings: AppSettings) {
   const [exists] = await table.exists();
   if (!exists) {
     await dataset.createTable(tableId, { schema });
+  } else {
+    // Ensure the table has required fields (schema drift-safe).
+    // BigQuery does not allow removing fields, only adding.
+    const [meta] = await table.getMetadata();
+    const existingFields: Array<{ name: string; type: string; mode?: string }> =
+      (meta as any)?.schema?.fields || [];
+    const existingByName = new Set(existingFields.map((f) => String(f.name)));
+    const missingFields = schema.filter((f) => !existingByName.has(f.name));
+    if (missingFields.length > 0) {
+      await table.setMetadata({
+        schema: {
+          fields: [...existingFields, ...missingFields],
+        },
+      });
+    }
   }
 
   // Map data to match existing BigQuery schema column names
@@ -271,10 +309,13 @@ export async function runEngineersToBigQuery(settings: AppSettings) {
     surname: r.surname,
     addressLine1: r.address_line1,
     postcode: r.postcode,
+    latitude: r.latitude ?? null,
+    longitude: r.longitude ?? null,
     mobile: r.mobile || null,
     telephone: r.telephone || null,
     userType: r.user_type || null,
     shiftName: r.shift_name,
+    shiftId: r.shift_id ?? null,
     mondayStart: r.mon_start || null,
     mondayEnd: r.mon_end || null,
     tuesdayStart: r.tue_start || null,
@@ -312,7 +353,14 @@ export async function runEngineersToBigQuery(settings: AppSettings) {
 export async function runDiaryExtractToBigQuery(settings: AppSettings) {
   const commusoft = getCommusoftClient(settings);
   // For full runs, enable parts checking (skipPartsCheck: false)
-  const preview = await buildDiaryExtractPreview(settings, commusoft, undefined, undefined, Number.MAX_SAFE_INTEGER, { skipPartsCheck: false });
+  const preview = await buildDiaryExtractPreview(
+    settings,
+    commusoft,
+    undefined,
+    undefined,
+    Number.MAX_SAFE_INTEGER,
+    { skipPartsCheck: false, strictScheduledMinutes: true },
+  );
   const rows = preview.rows;
 
   const bq = getBigQuery(settings);
@@ -364,14 +412,27 @@ export async function runDiaryExtractToBigQuery(settings: AppSettings) {
     { name: "extracted_at", type: "TIMESTAMP" },
   ];
 
-  // Drop and recreate main table to ensure schema is current (data is rebuilt each run)
   const [exists] = await table.exists();
-  if (exists) {
-    console.log(`[DiaryExtract] Dropping existing table ${tableId} to update schema`);
-    await table.delete();
+  if (!exists) {
+    console.log(`[DiaryExtract] Creating table ${tableId} with schema`);
+    await dataset.createTable(tableId, { schema });
+  } else {
+    // Schema drift-safe: add missing fields without dropping the table.
+    // BigQuery allows adding fields but not removing or changing types.
+    const [meta] = await table.getMetadata();
+    const existingFields: Array<{ name: string; type: string; mode?: string }> =
+      (meta as any)?.schema?.fields || [];
+    const existingByName = new Set(existingFields.map((f) => String(f.name)));
+    const missingFields = schema.filter((f) => !existingByName.has(f.name));
+    if (missingFields.length > 0) {
+      console.log(`[DiaryExtract] Updating schema for ${tableId}: adding ${missingFields.length} field(s)`);
+      await table.setMetadata({
+        schema: {
+          fields: [...existingFields, ...missingFields],
+        },
+      });
+    }
   }
-  console.log(`[DiaryExtract] Creating table ${tableId} with updated schema`);
-  await dataset.createTable(tableId, { schema });
 
   // Clean up any existing staging table
   const [stagingExists] = await stagingTable.exists();

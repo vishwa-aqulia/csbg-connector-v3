@@ -5,12 +5,17 @@ export interface BigQueryClientOptions {
 }
 
 function getServiceAccountFromEnv(): any | null {
-  const raw = process.env.BIGQUERY_SERVICE_ACCOUNT_JSON || process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+  const raw =
+    process.env.BIGQUERY_SERVICE_ACCOUNT_KEY ||
+    process.env.BIGQUERY_SERVICE_ACCOUNT_JSON ||
+    process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
   if (!raw) return null;
   try {
     return JSON.parse(raw);
   } catch (e) {
-    throw new Error("BIGQUERY_SERVICE_ACCOUNT_JSON is set but is not valid JSON.");
+    throw new Error(
+      "BigQuery service account key env var is set but is not valid JSON (expected a JSON object string).",
+    );
   }
 }
 

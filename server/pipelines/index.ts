@@ -404,6 +404,8 @@ export async function runDiaryExtractToBigQuery(settings: AppSettings) {
     { name: "customer_surname", type: "STRING" },
     { name: "customer_address_line1", type: "STRING" },
     { name: "customer_postcode", type: "STRING" },
+    { name: "customer_latitude", type: "FLOAT64" },
+    { name: "customer_longitude", type: "FLOAT64" },
     { name: "engineer_skills", type: "STRING" },
     { name: "job_skills", type: "STRING" },
     { name: "job_description_id", type: "INT64" },

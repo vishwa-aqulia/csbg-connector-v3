@@ -3,6 +3,58 @@ import { CommusoftClient } from "../lib/commusoftClient";
 import * as fs from 'fs';
 import * as path from 'path';
 
+const geocodeCache = new Map<string, { lat: number; lng: number } | null>();
+
+async function bulkGeocodePostcodes(postcodes: string[]): Promise<Map<string, { lat: number; lng: number }>> {
+  const result = new Map<string, { lat: number; lng: number }>();
+  const uncached: string[] = [];
+
+  for (const pc of postcodes) {
+    const normalized = pc.replace(/\s+/g, '').toUpperCase();
+    if (geocodeCache.has(normalized)) {
+      const cached = geocodeCache.get(normalized);
+      if (cached) result.set(normalized, cached);
+    } else {
+      uncached.push(normalized);
+    }
+  }
+
+  const unique = Array.from(new Set(uncached));
+  const BATCH_SIZE = 100;
+
+  for (let i = 0; i < unique.length; i += BATCH_SIZE) {
+    const batch = unique.slice(i, i + BATCH_SIZE);
+    try {
+      const response = await fetch('https://api.postcodes.io/postcodes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ postcodes: batch }),
+      });
+      if (!response.ok) {
+        for (const pc of batch) geocodeCache.set(pc, null);
+        continue;
+      }
+      const data = await response.json();
+      if (data.status === 200 && Array.isArray(data.result)) {
+        for (const item of data.result) {
+          const normalized = String(item.query).replace(/\s+/g, '').toUpperCase();
+          if (item.result) {
+            const coords = { lat: item.result.latitude, lng: item.result.longitude };
+            geocodeCache.set(normalized, coords);
+            result.set(normalized, coords);
+          } else {
+            geocodeCache.set(normalized, null);
+          }
+        }
+      }
+    } catch {
+      for (const pc of batch) geocodeCache.set(pc, null);
+    }
+  }
+
+  return result;
+}
+
 export interface DiaryEventRow {
   diary_id: number;
   from_datetime: string;
@@ -21,6 +73,8 @@ export interface DiaryEventRow {
   customer_surname: string | null;
   customer_address_line1: string | null;
   customer_postcode: string | null;
+  customer_latitude: number | null;
+  customer_longitude: number | null;
   engineer_skills: string;
   job_skills: string;
   job_description_id: number | null;
@@ -1716,12 +1770,37 @@ export async function buildDiaryExtractPreview(
       customer_surname,
       customer_address_line1,
       customer_postcode,
+      customer_latitude: null,
+      customer_longitude: null,
       engineer_skills,
       job_skills,
       job_description_id,
       locked,
       extracted_at: extractedAt,
     });
+  }
+
+  const postcodesToGeocode = rows
+    .map(r => r.customer_postcode)
+    .filter((pc): pc is string => !!pc && pc.trim().length > 0);
+
+  if (postcodesToGeocode.length > 0) {
+    const uniquePostcodes = Array.from(new Set(postcodesToGeocode));
+    console.log(`[DiaryExtract] Geocoding ${uniquePostcodes.length} unique customer postcodes...`);
+    const geocoded = await bulkGeocodePostcodes(postcodesToGeocode);
+    let geocodedCount = 0;
+    for (const row of rows) {
+      if (row.customer_postcode) {
+        const normalized = row.customer_postcode.replace(/\s+/g, '').toUpperCase();
+        const coords = geocoded.get(normalized);
+        if (coords) {
+          row.customer_latitude = coords.lat;
+          row.customer_longitude = coords.lng;
+          geocodedCount++;
+        }
+      }
+    }
+    console.log(`[DiaryExtract] Geocoded ${geocodedCount} of ${rows.length} events`);
   }
 
   const limited = typeof previewLimit === "number" ? rows.slice(0, previewLimit) : rows.slice(0, settings.previewLimit);

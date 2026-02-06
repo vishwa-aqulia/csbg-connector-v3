@@ -192,7 +192,11 @@ function emptyWeek(): ShiftSchedule {
 
 // Parse CSV file into rows (handles quoted values with commas)
 function parseCSV(content: string): Record<string, string>[] {
-  const lines = content.trim().split('\n');
+  const lines = content
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .filter((line) => line.trim().length > 0);
   if (lines.length === 0) return [];
   
   function parseCSVLine(line: string): string[] {
@@ -223,6 +227,9 @@ function parseCSV(content: string): Record<string, string>[] {
   }
   
   const headers = parseCSVLine(lines[0]);
+  if (headers.length > 0) {
+    headers[0] = headers[0].replace(/^\uFEFF/, "");
+  }
   const rows: Record<string, string>[] = [];
   
   for (let i = 1; i < lines.length; i++) {
@@ -261,6 +268,22 @@ function getHeaderCI(row: Record<string, string>, header: string): string {
   return "";
 }
 
+function getHeaderAny(row: Record<string, string>, headers: string[]): string {
+  for (const h of headers) {
+    const v = getHeaderCI(row, h);
+    if (v !== undefined && v !== null && String(v).trim() !== "") return v;
+  }
+  return "";
+}
+
+function findCsvPath(candidates: string[]): string | null {
+  for (const candidate of candidates) {
+    const full = path.join(process.cwd(), candidate);
+    if (fs.existsSync(full)) return full;
+  }
+  return null;
+}
+
 function toNumberOrNull(v: string): number | null {
   const n = Number(String(v || "").trim());
   return Number.isFinite(n) ? n : null;
@@ -268,10 +291,17 @@ function toNumberOrNull(v: string): number | null {
 
 // Load user enrichment from CSV file (fallback when API doesn't return them)
 function loadUsersFromCSV(): Map<number, UsersCsvRow> {
-  const csvPath = path.join(process.cwd(), '.data', 'Users.csv');
-  
-  if (!fs.existsSync(csvPath)) {
-    console.log(`[Engineers] Users CSV file not found: ${csvPath}`);
+  const csvPath =
+    findCsvPath([
+      ".data/Users.csv",
+      ".data/users.csv",
+      ".data/USERS.csv",
+      "Users.csv",
+      "users.csv",
+    ]);
+
+  if (!csvPath) {
+    console.log(`[Engineers] Users CSV file not found (tried .data/Users.csv etc)`);
     return new Map();
   }
   
@@ -285,18 +315,32 @@ function loadUsersFromCSV(): Map<number, UsersCsvRow> {
     const userId = parseInt(getHeaderCI(row, 'ID') || '0', 10);
     if (!userId) continue;
 
-    const postcode = stripQuotes(getHeaderCI(row, 'Postcode') || getHeaderCI(row, 'Post Code') || getHeaderCI(row, 'postcode') || '');
-    const lat = toNumberOrNull(stripQuotes(getHeaderCI(row, 'Latitude') || getHeaderCI(row, 'Lat') || getHeaderCI(row, 'latitude') || ''));
-    const lng = toNumberOrNull(stripQuotes(getHeaderCI(row, 'Longitude') || getHeaderCI(row, 'Lng') || getHeaderCI(row, 'longitude') || ''));
+    const postcode = stripQuotes(
+      getHeaderAny(row, ["Postcode", "Post Code", "Post_Code", "postcode", "post_code", "ZIP", "Zip", "ZipCode"]) || "",
+    );
+    const lat = toNumberOrNull(
+      stripQuotes(getHeaderAny(row, ["Latitude", "Lat", "latitude", "LAT"]) || ""),
+    );
+    const lng = toNumberOrNull(
+      stripQuotes(getHeaderAny(row, ["Longitude", "Lng", "Long", "longitude", "LONG", "Longtitude"]) || ""),
+    );
 
     const shiftId =
       toNumberOrNull(
         stripQuotes(
-          getHeaderCI(row, 'SettingsEngineerShiftId') ||
-            getHeaderCI(row, 'Settings_Engineer_Shift_Id') ||
-            getHeaderCI(row, 'SettingsEngineerShiftID') ||
-            getHeaderCI(row, 'EngineerShiftId') ||
-            '',
+          getHeaderAny(row, [
+            "SettingsEngineerShiftId",
+            "SettingsEngineerShiftID",
+            "Settings_Engineer_Shift_Id",
+            "Settings_Engineer_Shift_ID",
+            "Settings_Engineer_ShiftID",
+            "EngineerShiftId",
+            "EngineerShiftID",
+            "ShiftID",
+            "ShiftId",
+            "Shift_Id",
+            "Shift_ID",
+          ]) || "",
         ),
       ) ?? null;
 
@@ -315,10 +359,18 @@ function loadUsersFromCSV(): Map<number, UsersCsvRow> {
 // Load shift schedules from CSV file
 // Filters: Shift_Type='Normal', Deleted=0, Audit_DeletedRecordID must be empty
 function loadShiftSchedulesFromCSV(): Map<number, ShiftSchedule> {
-  const csvPath = path.join(process.cwd(), '.data', 'Settings_ShiftSchedules.csv');
-  
-  if (!fs.existsSync(csvPath)) {
-    console.log(`[Engineers] CSV file not found: ${csvPath}`);
+  const csvPath =
+    findCsvPath([
+      ".data/Settings_ShiftSchedules.csv",
+      ".data/Settings_Shift_Schedules.csv",
+      ".data/SettingsShiftSchedules.csv",
+      ".data/settings_shiftschedules.csv",
+      "Settings_ShiftSchedules.csv",
+      "Settings_Shift_Schedules.csv",
+    ]);
+
+  if (!csvPath) {
+    console.log(`[Engineers] CSV file not found for shift schedules`);
     return new Map();
   }
   
@@ -331,35 +383,44 @@ function loadShiftSchedulesFromCSV(): Map<number, ShiftSchedule> {
   
   for (const row of rows) {
     // Only use 'Normal' for core working hours (not Overtime)
-    const shiftType = row['Shift_Type'] || '';
+    const shiftType = stripQuotes(
+      getHeaderAny(row, ["Shift_Type", "ShiftType", "Type", "shift_type", "shiftType"]) || "",
+    );
     if (shiftType.toLowerCase() !== 'normal') {
       continue;
     }
     
     // Skip deleted records
-    const deleted = row['Deleted'] || '0';
+    const deleted = stripQuotes(
+      getHeaderAny(row, ["Deleted", "IsDeleted", "deleted"]) || "0",
+    );
     if (deleted === '1') {
       continue;
     }
     
     // Skip records where Audit_DeletedRecordID is populated (soft-deleted)
-    const deletedRecordId = row['Audit_DeletedRecordID'] || '';
+    const deletedRecordId = stripQuotes(
+      getHeaderAny(row, ["Audit_DeletedRecordID", "AuditDeletedRecordID", "DeletedRecordId", "deletedRecordId"]) || "",
+    );
     if (deletedRecordId.trim() !== '') {
       continue;
     }
     
-    const shiftId = parseInt(row['Shift_Id'] || '0', 10);
-    const dayOfWeek = parseInt(row['Shift_day'] || '0', 10);
-    const startTime = row['Shift_StartTime'] || null;
-    const endTime = row['Shift_EndTime'] || null;
+    const shiftId = parseInt(stripQuotes(getHeaderAny(row, ["Shift_Id", "ShiftID", "ShiftId", "Shift_ID"]) || "0"), 10);
+    const dayRaw = stripQuotes(getHeaderAny(row, ["Shift_day", "ShiftDay", "DayOfWeek", "Day"]) || "0");
+    const dayOfWeek = parseInt(dayRaw || "0", 10);
+    const startTime = stripQuotes(getHeaderAny(row, ["Shift_StartTime", "StartTime", "ShiftStartTime", "Start_Time"]) || "") || null;
+    const endTime = stripQuotes(getHeaderAny(row, ["Shift_EndTime", "EndTime", "ShiftEndTime", "End_Time"]) || "") || null;
     
     if (!shiftId || isNaN(dayOfWeek)) continue;
+    const normalizedDay =
+      dayOfWeek >= 1 && dayOfWeek <= 7 ? dayOfWeek % 7 : dayOfWeek;
     
     if (!rawSchedulesByShift.has(shiftId)) {
       rawSchedulesByShift.set(shiftId, []);
     }
     rawSchedulesByShift.get(shiftId)!.push({
-      day: dayOfWeek,
+      day: normalizedDay,
       start: startTime,
       end: endTime,
     });
@@ -640,6 +701,16 @@ export async function buildEngineersPreview(
       if (csvPostcode) postcode = csvPostcode;
     }
 
+    const apiLat = asNumber(
+      getAny(u, ["latitude", "Latitude", "lat", "Lat", "homeLat", "HomeLat", "Address.Latitude", "HomeAddress.Latitude"]),
+    );
+    const apiLng = asNumber(
+      getAny(u, ["longitude", "Longitude", "lng", "Lng", "long", "Long", "homeLng", "HomeLng", "Address.Longitude", "HomeAddress.Longitude"]),
+    );
+
+    const csvLat = engineer_id > 0 ? usersFromCSV.get(engineer_id)?.latitude : undefined;
+    const csvLng = engineer_id > 0 ? usersFromCSV.get(engineer_id)?.longitude : undefined;
+
     const mobile = String(getAny(u, ["mobile", "Mobile", "MobilePhone", "mobilephone"]) ?? "").trim() || null;
     const telephone = String(getAny(u, ["telephone", "Telephone", "Phone", "phone"]) ?? "").trim() || null;
     const user_type = String(getAny(u, ["usertype", "UserType", "user_type", "Type", "type"]) ?? "").trim() || null;
@@ -652,7 +723,17 @@ export async function buildEngineersPreview(
     let shift_name: string | null = null;
     let shiftSchedule: ShiftSchedule = emptyWeek();
     
-    if (shiftObj && typeof shiftObj === 'object') {
+    if (shiftObj && (typeof shiftObj === 'number' || typeof shiftObj === 'string')) {
+      shift_id = asNumber(shiftObj);
+      if (shift_id) {
+        shiftCount++;
+        const fetchedSchedule = schedulesByShift.get(shift_id);
+        if (fetchedSchedule) {
+          shiftSchedule = fetchedSchedule;
+          shiftScheduleCount++;
+        }
+      }
+    } else if (shiftObj && typeof shiftObj === 'object') {
       shift_id = asNumber(getAny(shiftObj, ["id", "ID", "Id"]));
       shift_name = String(getAny(shiftObj, [
         "engineer_shift_name", "EngineerShiftName", "ShiftName", 
@@ -697,8 +778,8 @@ export async function buildEngineersPreview(
       surname,
       address_line1,
       postcode,
-      latitude: (engineer_id > 0 ? (usersFromCSV.get(engineer_id)?.latitude ?? null) : null) as number | null,  // CSV or geocoded
-      longitude: (engineer_id > 0 ? (usersFromCSV.get(engineer_id)?.longitude ?? null) : null) as number | null, // CSV or geocoded
+      latitude: (csvLat ?? apiLat ?? null) as number | null,
+      longitude: (csvLng ?? apiLng ?? null) as number | null,
       town,
       county,
       mobile,

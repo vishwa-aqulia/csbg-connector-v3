@@ -143,13 +143,12 @@ export function getCommusoftClient(settings: AppSettings): CommusoftClient {
     const envCompanyIdRaw = process.env.COMMUSOFT_CLIENT_ID || process.env.COMMUSOFT_COMPANY_ID || "";
     const envCompanyId = envCompanyIdRaw ? Number(envCompanyIdRaw) : undefined;
     const companyId =
-      settings.commusoft.companyId ||
       creds.company_id ||
       (Number.isFinite(envCompanyId as any) ? (envCompanyId as number) : undefined) ||
       14377;
 
     const envUsername = process.env.COMMUSOFT_USER || process.env.COMMUSOFT_USERNAME || "";
-    const username = settings.commusoft.username || creds.username || envUsername || "Matthews";
+    const username = creds.username || envUsername || "Matthews";
     return new CommusoftClient(settings.commusoft.baseUrl, {
       mode: "appToken",
       applicationToken,
@@ -163,8 +162,8 @@ export function getCommusoftClient(settings: AppSettings): CommusoftClient {
     return new CommusoftClient(settings.commusoft.baseUrl, { mode: "bearer", token: creds.token });
   }
   
-  const companyId = creds.company_id ?? settings.commusoft.companyId;
-  const username = creds.username ?? settings.commusoft.username;
+  const companyId = creds.company_id;
+  const username = creds.username;
   
   return new CommusoftClient(settings.commusoft.baseUrl, {
     mode: "query",

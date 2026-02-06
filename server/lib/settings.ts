@@ -13,9 +13,6 @@ export interface CommusoftEndpoints {
 export interface CommusoftSettings {
   baseUrl: string;
   authMode: CommusoftAuthMode;
-  // If authMode="query"
-  companyId?: number;
-  username?: string;
 
   // Endpoint path segments (app will join them to baseUrl)
   endpoints: CommusoftEndpoints;
@@ -82,8 +79,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   commusoft: {
     baseUrl: "https://app.commusoft.co.uk/webservice_dev.php/api/v1",
     authMode: "appToken",
-    companyId: undefined,
-    username: undefined,
     endpoints: {
       users: "users",
       engineerShifts: "Settings_EngineerShifts",

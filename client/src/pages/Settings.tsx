@@ -32,8 +32,6 @@ interface AppSettings {
   commusoft: {
     baseUrl: string;
     authMode: "query" | "bearer" | "headers" | "appToken";
-    companyId?: number;
-    username?: string;
     endpoints: {
       users: string;
       engineerShifts: string;
@@ -71,8 +69,6 @@ export default function Settings() {
 
   const [baseUrl, setBaseUrl] = useState<string>("");
   const [authMode, setAuthMode] = useState<"query" | "bearer" | "headers" | "appToken">("query");
-  const [companyId, setCompanyId] = useState<string>("");
-  const [username, setUsername] = useState<string>("");
   const [normalShiftRegex, setNormalShiftRegex] = useState<string>("normal");
   const [jobDescriptionPrimaryKey, setJobDescriptionPrimaryKey] = useState<string>("1");
 
@@ -123,8 +119,6 @@ export default function Settings() {
       
       setBaseUrl(s.commusoft.baseUrl || "");
       setAuthMode(s.commusoft.authMode || "query");
-      setCompanyId(s.commusoft.companyId?.toString() || "");
-      setUsername(s.commusoft.username || "");
       setNormalShiftRegex(s.commusoft.normalShiftNameRegex || "normal");
       setJobDescriptionPrimaryKey(s.commusoft.jobDescriptionPrimaryKey?.toString() || "1");
       
@@ -218,8 +212,6 @@ export default function Settings() {
         commusoft: {
           baseUrl,
           authMode,
-          companyId: companyId ? Number(companyId) : undefined,
-          username: username || undefined,
           normalShiftNameRegex: normalShiftRegex,
           jobDescriptionPrimaryKey: jobDescriptionPrimaryKey ? Number(jobDescriptionPrimaryKey) : 1,
           endpoints: {
@@ -371,27 +363,6 @@ export default function Settings() {
             <div><code>headers</code>: <code>COMMUSOFT_API_TOKEN</code> + <code>COMMUSOFT_USER_TOKEN</code> {hasApiToken && hasUserToken ? "✓" : "✗"}</div>
             <div><code>query</code>: <code>COMMUSOFT_TOKEN</code> {hasLegacyToken ? "✓" : "✗"}</div>
             <div className="pt-1">Current: API token {hasApiToken ? "✓" : "✗"}, user token {hasUserToken ? "✓" : "✗"}, password {hasPassword ? "✓" : "✗"}.</div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Company ID</Label>
-              <Input 
-                value={companyId} 
-                onChange={(e) => setCompanyId(e.target.value)} 
-                placeholder="14377" 
-                data-testid="input-company-id"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Username</Label>
-              <Input 
-                value={username} 
-                onChange={(e) => setUsername(e.target.value)} 
-                placeholder="api_user" 
-                data-testid="input-username"
-              />
-            </div>
           </div>
 
           <div className="flex items-center gap-4">

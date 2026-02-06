@@ -2,6 +2,8 @@
   "commusoft": {
     "baseUrl": "https://app.commusoft.co.uk/webservice_dev.php/api/v1",
     "authMode": "appToken",
+    "companyId": 14377,
+    "username": "Matthews",
     "endpoints": {
       "users": "users",
       "engineerShifts": "Settings_EngineerShifts",
@@ -11,14 +13,33 @@
       "properties": "Properties",
       "diary": "v1/diaryevents"
     },
-    "normalShiftNameRegex": "normal"
+    "normalShiftNameRegex": "normal",
+    "jobDescriptionPrimaryKey": 1
   },
   "bigquery": {
     "enabled": true,
     "projectId": "aquila-479614",
     "datasetId": "Commusoft_Scheduling",
     "controlDatasetId": "Commusoft_Scheduling",
-    "engineersTableId": "users_shifts"
+    "engineersTableId": "users_shifts",
+    "pipelines": {
+      "engineers": {
+        "datasetId": "Commusoft_Scheduling",
+        "tableId": "users_shifts"
+      },
+      "diaryExtract": {
+        "datasetId": "Commusoft_Scheduling",
+        "tableId": "engineer_schedule"
+      },
+      "publishQueue": {
+        "datasetId": "Commusoft_Scheduling",
+        "tableId": "publish_queue"
+      },
+      "sales": {
+        "datasetId": "Commusoft_Scheduling",
+        "tableId": "sales_data"
+      }
+    }
   },
   "pipelines": {
     "engineers": {

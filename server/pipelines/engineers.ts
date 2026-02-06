@@ -296,6 +296,10 @@ function loadUsersFromCSV(): Map<number, UsersCsvRow> {
       ".data/Users.csv",
       ".data/users.csv",
       ".data/USERS.csv",
+      "data/Users.csv",
+      "data/users.csv",
+      "attached_assets/Users.csv",
+      "attached_assets/users.csv",
       "Users.csv",
       "users.csv",
     ]);
@@ -312,25 +316,77 @@ function loadUsersFromCSV(): Map<number, UsersCsvRow> {
   const out = new Map<number, UsersCsvRow>();
   
   for (const row of rows) {
-    const userId = parseInt(getHeaderCI(row, 'ID') || '0', 10);
+    const userIdRaw = getHeaderAny(row, [
+      "ID",
+      "UserID",
+      "User Id",
+      "User_ID",
+      "User",
+      "EngineerID",
+      "Engineer Id",
+      "Engineer_ID",
+    ]);
+    const userId = parseInt(userIdRaw || '0', 10);
     if (!userId) continue;
 
     const postcode = stripQuotes(
-      getHeaderAny(row, ["Postcode", "Post Code", "Post_Code", "postcode", "post_code", "ZIP", "Zip", "ZipCode"]) || "",
+      getHeaderAny(row, [
+        "Postcode",
+        "Post Code",
+        "Post_Code",
+        "postcode",
+        "post_code",
+        "ZIP",
+        "Zip",
+        "ZipCode",
+        "PostalCode",
+        "Postal Code",
+        "Home Postcode",
+        "Home Post Code",
+        "Home_Postcode",
+        "HomePostcode",
+        "HomePostalCode",
+        "Home Postal Code",
+      ]) || "",
     );
     const lat = toNumberOrNull(
-      stripQuotes(getHeaderAny(row, ["Latitude", "Lat", "latitude", "LAT"]) || ""),
+      stripQuotes(
+        getHeaderAny(row, [
+          "Latitude",
+          "Lat",
+          "latitude",
+          "LAT",
+          "Home Latitude",
+          "HomeLatitude",
+          "Home_Latitude",
+          "Home Lat",
+          "HomeLat",
+        ]) || "",
+      ),
     );
     const lng = toNumberOrNull(
-      stripQuotes(getHeaderAny(row, ["Longitude", "Lng", "Long", "longitude", "LONG", "Longtitude"]) || ""),
+      stripQuotes(
+        getHeaderAny(row, [
+          "Longitude",
+          "Lng",
+          "Long",
+          "longitude",
+          "LONG",
+          "Longtitude",
+          "Home Longitude",
+          "HomeLongitude",
+          "Home_Longitude",
+          "Home Long",
+          "HomeLng",
+          "Home Longtitude",
+        ]) || "",
+      ),
     );
 
     const shiftId =
       toNumberOrNull(
         stripQuotes(
           getHeaderAny(row, [
-            "Settings_EngineerShiftID",
-            "Settings_EngineerShiftId",
             "SettingsEngineerShiftId",
             "SettingsEngineerShiftID",
             "Settings_Engineer_Shift_Id",
@@ -338,10 +394,16 @@ function loadUsersFromCSV(): Map<number, UsersCsvRow> {
             "Settings_Engineer_ShiftID",
             "EngineerShiftId",
             "EngineerShiftID",
+            "Engineer Shift Id",
+            "Engineer Shift ID",
             "ShiftID",
+            "Shift ID",
+            "Shift Id",
             "ShiftId",
             "Shift_Id",
             "Shift_ID",
+            "Settings_EngineerShiftID",
+            "Settings_EngineerShiftId",
           ]) || "",
         ),
       ) ?? null;
@@ -367,6 +429,14 @@ function loadShiftSchedulesFromCSV(): Map<number, ShiftSchedule> {
       ".data/Settings_Shift_Schedules.csv",
       ".data/SettingsShiftSchedules.csv",
       ".data/settings_shiftschedules.csv",
+      "data/Settings_ShiftSchedules.csv",
+      "data/Settings_Shift_Schedules.csv",
+      "data/SettingsShiftSchedules.csv",
+      "attached_assets/Settings_ShiftSchedules.csv",
+      "attached_assets/Settings_Shift_Schedules.csv",
+      "attached_assets/SettingsShiftSchedules.csv",
+      "ShiftSchedules.csv",
+      "shift_schedules.csv",
       "Settings_ShiftSchedules.csv",
       "Settings_Shift_Schedules.csv",
     ]);
@@ -468,16 +538,36 @@ function loadShiftSchedulesFromCSV(): Map<number, ShiftSchedule> {
 // Load user skills from CSV files (MappingSkills + Settings_Skills)
 // Per specification: TableType=1 means Users, join Users.ID → MappingSkills.TablePKID
 function loadUserSkillsFromCSV(): Map<number, string[]> {
-  const mappingPath = path.join(process.cwd(), '.data', 'MappingSkills.csv');
-  const skillsPath = path.join(process.cwd(), '.data', 'Settings_Skills.csv');
+  const mappingPath =
+    findCsvPath([
+      ".data/MappingSkills.csv",
+      ".data/mappingskills.csv",
+      "data/MappingSkills.csv",
+      "data/mappingskills.csv",
+      "attached_assets/MappingSkills.csv",
+      "attached_assets/mappingskills.csv",
+      "MappingSkills.csv",
+      "mappingskills.csv",
+    ]);
+  const skillsPath =
+    findCsvPath([
+      ".data/Settings_Skills.csv",
+      ".data/SettingsSkills.csv",
+      "data/Settings_Skills.csv",
+      "data/SettingsSkills.csv",
+      "attached_assets/Settings_Skills.csv",
+      "attached_assets/SettingsSkills.csv",
+      "Settings_Skills.csv",
+      "SettingsSkills.csv",
+    ]);
   
-  if (!fs.existsSync(mappingPath)) {
-    console.log(`[Engineers] MappingSkills CSV not found: ${mappingPath}`);
+  if (!mappingPath) {
+    console.log(`[Engineers] MappingSkills CSV not found (tried .data/, data/, attached_assets/)`);
     return new Map();
   }
   
-  if (!fs.existsSync(skillsPath)) {
-    console.log(`[Engineers] Settings_Skills CSV not found: ${skillsPath}`);
+  if (!skillsPath) {
+    console.log(`[Engineers] Settings_Skills CSV not found (tried .data/, data/, attached_assets/)`);
     return new Map();
   }
   
@@ -804,7 +894,7 @@ export async function buildEngineersPreview(
     };
   }).filter((r) => r.engineer_id !== -1);
   
-  // Optional geocoding step (disabled by default, enable via ENABLE_GEOCODING=true)
+  // Optional geocoding step (enabled by default; set ENABLE_GEOCODING=false to disable)
   if (ENABLE_GEOCODING) {
     console.log(`[Engineers] Geocoding enabled - converting postcodes to lat/long...`);
     let geocodedCount = 0;

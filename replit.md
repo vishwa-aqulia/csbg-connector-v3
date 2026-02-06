@@ -1,15 +1,42 @@
-# Keystone Commusoft Connector
+# Keystone Commusoft Connector (Replit)
 
-## Overview
-The Keystone Commusoft Connector is a full-stack TypeScript application designed to integrate Commusoft (a field service management CRM) with Google BigQuery. Its primary purpose is to enable advanced analytics and reporting on Commusoft CRM data by syncing it to BigQuery. This allows for querying and analysis related to scheduling optimization, sales performance, and broader operational insights.
+This app is the Commusoft ↔ BigQuery integration used by **Keystone Dynamic Scheduler**:
 
-Key capabilities include:
-- **Data pipelines**: Extracting engineer, diary, and sales data from Commusoft's API.
-- **BigQuery integration**: Loading extracted data into BigQuery for storage and analysis.
-- **Scheduled execution**: Automated, cron-based execution of data pipelines.
-- **React dashboard**: A user interface for pipeline monitoring, reporting, connection management, and configuration.
+- **Commusoft → BigQuery (raw truth tables)**
+  - `users_shifts`
+  - `engineer_schedule`
+- **BigQuery `publish_queue` → Commusoft (outbox publisher)**
+  - Processes **only** rows where `status = "PENDING"`
+  - Claims rows by transitioning `PENDING → IN_PROGRESS`
+  - Updates existing diary events (PUT) and creates normal diary events (POST) for Scheduler-generated:
+    - `Break`
+    - `Collect Parts` (defaults to location label "Office/Store Room")
 
-The project aims to unlock the analytical potential of Commusoft data, providing businesses with the tools to optimize their field service operations and sales strategies.
+## Quick start
+
+1. Set Replit Secrets:
+   - Commusoft auth (choose one):
+     - `COMMUSOFT_TOKEN` **or**
+     - `COMMUSOFT_API_TOKEN` + `COMMUSOFT_USER_TOKEN` **or**
+     - `COMMUSOFT_API_TOKEN` + `COMMUSOFT_PASSWORD` (app-token flow)
+   - BigQuery:
+     - `BIGQUERY_SERVICE_ACCOUNT_JSON` **or** `BIGQUERY_SERVICE_ACCOUNT_KEY`
+2. Click **Run** (`npm run dev`)
+3. Open:
+   - `/setup` (first-run checklist)
+   - `/settings` (Commusoft base URL/auth mode)
+   - `/connections` (run/schedule pipelines)
+
+Operational details: `OPERATIONS.md`.
+
+## Fixed BigQuery config (non-negotiable)
+
+- Project: `aquila-479614`
+- Dataset: `Commusoft_Scheduling` (exact casing)
+
+## Scheduling constraint
+
+The `publishQueue` pipeline schedule must run on **30-minute boundaries** (minute field: `0`, `30`, `0,30`, or `*/30`).
 
 ## User Preferences
 Preferred communication style: Simple, everyday language.
@@ -52,7 +79,7 @@ The application features pipelines for Engineers, Diary Extracts, and Sales Oppo
       1. Manual mapping table (`MANUAL_SHIFT_SCHEDULES` in engineers.ts) - priority source
       2. CSV fallback from `Settings_ShiftSchedules.csv` in `.data/` directory
     - **Shift ID/Name from API**: The `/users/{id}` endpoint returns `settingsengineershiftid` with shift ID and name.
-    - **Engineer Coordinates**: Optional geocoding via postcodes.io (disabled by default, enable via `ENABLE_GEOCODING=true`).
+    - **Engineer Coordinates**: Optional geocoding via postcodes.io (enabled by default; set `ENABLE_GEOCODING=false` to disable).
     - **API Gaps**: Shift schedule times and engineer lat/long not exposed via API - see `API_GAP_REPORT.md`.
     - **BigQuery Schema**: Includes `latitude` and `longitude` (FLOAT64) fields for engineer home locations.
 - **Diary Extract Pipeline**: Fetches future diary events, enriches them with job details, and performs delta syncs to BigQuery.

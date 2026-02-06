@@ -7,7 +7,6 @@ export interface DiaryEventRow {
   diary_id: number;
   from_datetime: string;
   to_datetime: string;
-  // Duration source of truth from Commusoft API. Do NOT derive from datetime diffs.
   scheduled_minutes: number | null;
   engineer_id: number;
   engineer_name: string;
@@ -423,6 +422,29 @@ function lookupSkillFromCsv(jobDescriptionName: string | null | undefined): stri
   }
 
   return null;
+}
+
+/**
+ * Look up skill from job_description_id using CSV mappings (MappingSkills.csv).
+ * This is the primary CSV-based lookup that works without per-job API calls.
+ */
+function lookupSkillFromCsvById(jobDescriptionId: number | null | undefined): string | null {
+  if (!jobDescriptionId) return null;
+  
+  const mapping = loadCsvSkillMapping();
+  if (!mapping) return null;
+  
+  const skillIds = mapping.jobDescriptionIdToSkillIds.get(jobDescriptionId);
+  if (!skillIds || skillIds.length === 0) return null;
+  
+  const skillNames = skillIds
+    .map((id: number) => mapping.skillIdToName.get(id))
+    .filter((name: string | undefined): name is string => !!name);
+  
+  if (skillNames.length === 0) return null;
+  
+  const uniq = Array.from(new Set(skillNames.map(s => s.trim()).filter(Boolean)));
+  return uniq.length > 0 ? uniq.join(", ") : null;
 }
 
 // ============================================================================
@@ -1238,11 +1260,9 @@ export async function buildDiaryExtractPreview(
     const from_datetime = String(getAny(d, ["event_start", "start", "Start", "fromdatetime", "FromDateTime"]) ?? "");
     const to_datetime = String(getAny(d, ["event_end", "end", "End", "todatetime", "ToDateTime"]) ?? "");
     
-    // scheduled_minutes: prefer API duration, fall back to datetime diff
-    const scheduledMinutesRaw = asNumber(getAny(d, ["minutes", "duration_minutes", "scheduled_minutes"]));
-    let scheduled_minutes: number | null =
-      scheduledMinutesRaw !== null && scheduledMinutesRaw > 0 ? Math.round(scheduledMinutesRaw) : null;
-    if (scheduled_minutes === null && from_datetime && to_datetime) {
+    // scheduled_minutes: always calculated from to_datetime - from_datetime
+    let scheduled_minutes: number | null = null;
+    if (from_datetime && to_datetime) {
       const fromMs = new Date(from_datetime).getTime();
       const toMs = new Date(to_datetime).getTime();
       if (!isNaN(fromMs) && !isNaN(toMs) && toMs > fromMs) {
@@ -1378,6 +1398,13 @@ export async function buildDiaryExtractPreview(
     let job_description_id: number | null = null;
     
     if (isJobEvent) {
+      // ----------- STEP 0: Extract job_description_id early for CSV lookup -----------
+      job_description_id = asNumber(
+        otherDetails.jobDescriptionId || otherDetails.jobdescriptionid || otherDetails.job_description_id
+        || redirectDetails.jobDescriptionId
+        || getAny(d, ["jobDescriptionId", "jobdescriptionid", "job_description_id", "JobDescriptionId"])
+      );
+      
       // ----------- STEP 1: Extract from otherDetails (preferred) -----------
       
       // Customer name from otherDetails.customerName or otherDetails.contactName
@@ -1454,20 +1481,33 @@ export async function buildDiaryExtractPreview(
       // NOTE: If no skill is found, job_skills remains empty string
       // We do NOT use description as a fallback - this is intentional
 
-      // ----------- STEP 1b: Fallback skill resolution -----------
-      // If the skill isn't present in the diary event payload, try:
-      // 1) alloutstandingjobsandestimate (if it contains a skillId/selectedSkill)
-      // 2) job description default values (selectedSkill)
+      // ----------- STEP 1b: CSV-based skill lookup by job_description_id -----------
+      // This is the primary CSV-driven approach using MappingSkills.csv, Settings_Skills.csv, Settings_Jobdescriptions.csv
+      if (!job_skills && job_description_id) {
+        const csvSkillById = lookupSkillFromCsvById(job_description_id);
+        if (csvSkillById) {
+          job_skills = csvSkillById;
+          console.log(`[DiaryExtract] Job skill from CSV by job_description_id=${job_description_id}: "${csvSkillById}"`);
+        }
+      }
+
+      // ----------- STEP 1c: Fallback skill resolution -----------
       const outstandingJobForSkill = table_pk_id ? outstandingJobsMap.get(table_pk_id) : null;
       if (!job_skills && outstandingJobForSkill?.skillId && skillIdToName.has(outstandingJobForSkill.skillId)) {
         job_skills = skillIdToName.get(outstandingJobForSkill.skillId) || '';
         skillIdFromJob = outstandingJobForSkill.skillId;
       }
       if (!job_skills && outstandingJobForSkill?.jobDescriptionId) {
-        const defaultSkillId = await getDefaultSkillIdForJobDescription(commusoft, outstandingJobForSkill.jobDescriptionId, warnings);
-        if (defaultSkillId && skillIdToName.has(defaultSkillId)) {
-          job_skills = skillIdToName.get(defaultSkillId) || '';
-          skillIdFromJob = defaultSkillId;
+        if (!job_description_id) job_description_id = outstandingJobForSkill.jobDescriptionId;
+        const csvSkillById = lookupSkillFromCsvById(outstandingJobForSkill.jobDescriptionId);
+        if (csvSkillById) {
+          job_skills = csvSkillById;
+        } else {
+          const defaultSkillId = await getDefaultSkillIdForJobDescription(commusoft, outstandingJobForSkill.jobDescriptionId, warnings);
+          if (defaultSkillId && skillIdToName.has(defaultSkillId)) {
+            job_skills = skillIdToName.get(defaultSkillId) || '';
+            skillIdFromJob = defaultSkillId;
+          }
         }
       }
       
@@ -1565,12 +1605,18 @@ export async function buildDiaryExtractPreview(
             job_skills = skillIdToName.get(jobData.skillId) || '';
           }
 
-          // If still missing, fall back to job description defaults (1 call per unique jobDescriptionId)
+          // CSV lookup by job description ID from API enrichment
           if (!job_skills && jobData.jobDescriptionId) {
-            const defaultSkillId = await getDefaultSkillIdForJobDescription(commusoft, jobData.jobDescriptionId, warnings);
-            if (defaultSkillId && skillIdToName.has(defaultSkillId)) {
-              skillIdFromJob = defaultSkillId;
-              job_skills = skillIdToName.get(defaultSkillId) || '';
+            if (!job_description_id) job_description_id = jobData.jobDescriptionId;
+            const csvSkillById = lookupSkillFromCsvById(jobData.jobDescriptionId);
+            if (csvSkillById) {
+              job_skills = csvSkillById;
+            } else {
+              const defaultSkillId = await getDefaultSkillIdForJobDescription(commusoft, jobData.jobDescriptionId, warnings);
+              if (defaultSkillId && skillIdToName.has(defaultSkillId)) {
+                skillIdFromJob = defaultSkillId;
+                job_skills = skillIdToName.get(defaultSkillId) || '';
+              }
             }
           }
           

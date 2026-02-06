@@ -2,8 +2,6 @@
   "commusoft": {
     "baseUrl": "https://app.commusoft.co.uk/webservice_dev.php/api/v1",
     "authMode": "appToken",
-    "companyId": 14377,
-    "username": "Matthews",
     "endpoints": {
       "users": "users",
       "engineerShifts": "Settings_EngineerShifts",
@@ -14,6 +12,8 @@
       "diary": "v1/diaryevents"
     },
     "normalShiftNameRegex": "normal",
+    "companyId": 14377,
+    "username": "Matthews",
     "jobDescriptionPrimaryKey": 1
   },
   "bigquery": {

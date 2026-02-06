@@ -212,11 +212,8 @@ export default function Setup() {
             <Button asChild>
               <Link href="/settings">Open Settings</Link>
             </Button>
-            <Button variant="outline" asChild>
-              <Link href="/connections">Open Pipelines</Link>
-            </Button>
-            <Button variant="secondary" onClick={handleComplete} type="button">
-              Mark setup complete
+            <Button variant="outline" onClick={handleComplete} type="button">
+              Open Pipelines
             </Button>
           </div>
 

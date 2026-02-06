@@ -1238,16 +1238,20 @@ export async function buildDiaryExtractPreview(
     const from_datetime = String(getAny(d, ["event_start", "start", "Start", "fromdatetime", "FromDateTime"]) ?? "");
     const to_datetime = String(getAny(d, ["event_end", "end", "End", "todatetime", "ToDateTime"]) ?? "");
     
-    // scheduled_minutes: API duration source of truth (do NOT derive from datetime diffs)
+    // scheduled_minutes: prefer API duration, fall back to datetime diff
     const scheduledMinutesRaw = asNumber(getAny(d, ["minutes", "duration_minutes", "scheduled_minutes"]));
-    const scheduled_minutes =
+    let scheduled_minutes: number | null =
       scheduledMinutesRaw !== null && scheduledMinutesRaw > 0 ? Math.round(scheduledMinutesRaw) : null;
+    if (scheduled_minutes === null && from_datetime && to_datetime) {
+      const fromMs = new Date(from_datetime).getTime();
+      const toMs = new Date(to_datetime).getTime();
+      if (!isNaN(fromMs) && !isNaN(toMs) && toMs > fromMs) {
+        scheduled_minutes = Math.round((toMs - fromMs) / 60000);
+      }
+    }
     if (scheduled_minutes === null) {
       const msg = `MISSING_SCHEDULED_MINUTES: diary_id=${diary_id} from="${from_datetime}" to="${to_datetime}"`;
       warnings.push(msg);
-      if (strictScheduledMinutes) {
-        throw new Error(msg);
-      }
     }
     
     // Engineer

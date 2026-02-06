@@ -55,6 +55,36 @@ async function bulkGeocodePostcodes(postcodes: string[]): Promise<Map<string, { 
   return result;
 }
 
+function parseCsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        fields.push(current);
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+  }
+  fields.push(current);
+  return fields;
+}
+
 export interface DiaryEventRow {
   diary_id: number;
   from_datetime: string;
@@ -295,10 +325,14 @@ function loadCsvSkillMapping(): CsvSkillMapping | null {
     const skillsContent = fs.readFileSync(skillsFile, 'utf8');
     for (const line of skillsContent.split('\n').slice(1)) {
       if (!line.trim()) continue;
-      // CSV format: UUID,CreatedOnDateTime,CreatedByType,CreatedByID,ID,LastModifiedDateTime,Description,...
-      const match = line.match(/^[^,]*,[^,]*,[^,]*,[^,]*,(\d+),[^,]*,"?([^"]*)"?/);
-      if (match) {
-        skillIdToName.set(parseInt(match[1]), match[2].replace(/"/g, ''));
+      // CSV format: UUID,CreatedOnDateTime,CreatedByType,CreatedByID,ID,LastModifiedDateTime,Description,Order,Deleted,...
+      const parts = line.split(',');
+      if (parts.length >= 7) {
+        const id = parseInt(parts[4]);
+        const desc = parts[6]?.replace(/^"|"$/g, '').trim();
+        if (!isNaN(id) && desc) {
+          skillIdToName.set(id, desc);
+        }
       }
     }
     
@@ -308,9 +342,14 @@ function loadCsvSkillMapping(): CsvSkillMapping | null {
     for (const line of jobDescContent.split('\n').slice(1)) {
       if (!line.trim()) continue;
       // CSV format: UUID,CreatedOnDateTime,CreatedByType,CreatedByID,ID,Description,...
-      const match = line.match(/^[^,]*,[^,]*,[^,]*,[^,]*,(\d+),"?([^"]*)"?/);
-      if (match) {
-        jobDescriptionIdToName.set(parseInt(match[1]), match[2].replace(/"/g, ''));
+      // CreatedOnDateTime and Description may be quoted
+      const fields = parseCsvLine(line);
+      if (fields.length >= 6) {
+        const id = parseInt(fields[4]);
+        const desc = fields[5]?.trim();
+        if (!isNaN(id) && desc) {
+          jobDescriptionIdToName.set(id, desc);
+        }
       }
     }
     

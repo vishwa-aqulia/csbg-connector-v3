@@ -329,6 +329,8 @@ function loadUsersFromCSV(): Map<number, UsersCsvRow> {
       toNumberOrNull(
         stripQuotes(
           getHeaderAny(row, [
+            "Settings_EngineerShiftID",
+            "Settings_EngineerShiftId",
             "SettingsEngineerShiftId",
             "SettingsEngineerShiftID",
             "Settings_Engineer_Shift_Id",

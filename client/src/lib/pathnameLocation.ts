@@ -3,34 +3,35 @@ import { useCallback, useEffect, useState } from "react";
 type NavigateOptions = { replace?: boolean };
 type Navigate = (to: string, options?: NavigateOptions) => void;
 
-/**
- * Replit preview URLs sometimes include query params.
- * Wouter's default browser location hook can include `search`, which can break exact route matching.
- * This hook provides a pathname-only location source for deterministic routing.
- */
+const NAVIGATE_EVENT = "wouter-navigate";
+
+function currentPathname(): string {
+  if (typeof window === "undefined") return "/";
+  return window.location.pathname || "/";
+}
+
 export function usePathnameLocation(): [string, Navigate] {
-  const [location, setLocation] = useState(() => {
-    if (typeof window === "undefined") return "/";
-    return window.location.pathname || "/";
-  });
+  const [location, setLocation] = useState(currentPathname);
 
   useEffect(() => {
-    const onPopState = () => setLocation(window.location.pathname || "/");
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
+    const update = () => setLocation(currentPathname());
+    window.addEventListener("popstate", update);
+    window.addEventListener(NAVIGATE_EVENT, update);
+    return () => {
+      window.removeEventListener("popstate", update);
+      window.removeEventListener(NAVIGATE_EVENT, update);
+    };
   }, []);
 
   const navigate = useCallback<Navigate>((to, options) => {
     if (typeof window === "undefined") return;
-    const replace = Boolean(options?.replace);
-    if (replace) {
+    if (Boolean(options?.replace)) {
       window.history.replaceState(null, "", to);
     } else {
       window.history.pushState(null, "", to);
     }
-    setLocation(window.location.pathname || "/");
+    window.dispatchEvent(new Event(NAVIGATE_EVENT));
   }, []);
 
   return [location, navigate];
 }
-

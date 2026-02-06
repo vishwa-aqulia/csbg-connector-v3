@@ -27,12 +27,12 @@ function Router() {
     <Layout>
       <Switch>
         <Route path="/setup" component={Setup} />
-        <Route path="/" component={Connections} />
         <Route path="/connections" component={Connections} />
         <Route path="/logs" component={Logs} />
         <Route path="/two-way-test" component={TwoWayTest} />
         <Route path="/api-gap-report" component={ApiGapReport} />
         <Route path="/settings" component={Settings} />
+        <Route path="/" component={Connections} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

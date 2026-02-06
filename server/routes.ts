@@ -1,5 +1,8 @@
 import type { Express } from "express";
 import { type Server } from "http";
+import fs from "fs";
+import fsp from "fs/promises";
+import path from "path";
 import { loadSettings, saveSettings } from "./lib/settingsStore";
 import { PIPELINES, previewPipeline, runPipeline, type PipelineId, getBigQuery } from "./pipelines";
 import { BigQueryControlStore, FileControlStore, type ControlStore, type PipelineSchedule, type PipelineRunLog } from "./lib/controlStore";
@@ -14,6 +17,100 @@ import {
   generateDocumentationPDF
 } from "./lib/pipelineDocumentation";
 import { getTwoWaySyncStatus, runTwoWaySync } from "./lib/twoWaySync";
+
+function parseCSVLine(line: string): string[] {
+  const result: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === "," && !inQuotes) {
+      result.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function parseCSV(content: string): Record<string, string>[] {
+  const lines = content
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .filter((line) => line.trim().length > 0);
+  if (lines.length === 0) return [];
+  const headers = parseCSVLine(lines[0]);
+  if (headers.length > 0) {
+    headers[0] = headers[0].replace(/^\uFEFF/, "");
+  }
+  const rows: Record<string, string>[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const values = parseCSVLine(lines[i]);
+    const row: Record<string, string> = {};
+    for (let j = 0; j < headers.length; j++) {
+      row[headers[j]] = values[j] || "";
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+function findCsvPath(candidates: string[]): string | null {
+  for (const candidate of candidates) {
+    const full = path.join(process.cwd(), candidate);
+    if (fs.existsSync(full)) return full;
+  }
+  return null;
+}
+
+function getHeaderAny(row: Record<string, string>, headers: string[]): string {
+  for (const h of headers) {
+    const v = row[h];
+    if (v !== undefined && v !== null && String(v).trim() !== "") return v;
+    const found = Object.keys(row).find((k) => k.toLowerCase() === h.toLowerCase());
+    if (found && row[found].trim() !== "") return row[found];
+  }
+  return "";
+}
+
+function loadEngineersFromCsvFallback(): Array<{ id: number; name: string }> {
+  const csvPath =
+    findCsvPath([
+      ".data/Users.csv",
+      ".data/users.csv",
+      "data/Users.csv",
+      "data/users.csv",
+      "attached_assets/Users.csv",
+      "attached_assets/users.csv",
+      "Users.csv",
+      "users.csv",
+    ]);
+  if (!csvPath) return [];
+
+  const content = fs.readFileSync(csvPath, "utf-8");
+  const rows = parseCSV(content);
+  const engineers: Array<{ id: number; name: string }> = [];
+  for (const row of rows) {
+    const idRaw = getHeaderAny(row, ["ID", "UserID", "User Id", "EngineerID", "Engineer Id", "Engineer_ID"]);
+    const id = parseInt(String(idRaw || "0"), 10);
+    if (!id) continue;
+    const first = getHeaderAny(row, ["Name", "FirstName", "First Name", "first_name"]);
+    const last = getHeaderAny(row, ["Surname", "LastName", "Last Name", "last_name"]);
+    const full = `${first} ${last}`.trim() || getHeaderAny(row, ["FullName", "Full Name"]) || `Engineer ${id}`;
+    engineers.push({ id, name: full });
+  }
+  return engineers;
+}
 
 const pipelineLocks = new Map<string, boolean>();
 
@@ -1286,6 +1383,20 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ settings: saved });
   });
 
+  app.get("/api/commusoft-api-gap-report", async (_req, res) => {
+    try {
+      const reportPath = path.join(process.cwd(), "API_GAP_REPORT.md");
+      const report = await fsp.readFile(reportPath, "utf-8");
+      res.json({ report });
+    } catch (e: any) {
+      res.json({
+        report:
+          "API Gap Report not found. Ensure API_GAP_REPORT.md exists at the project root or regenerate it.",
+        error: e?.message || String(e),
+      });
+    }
+  });
+
   // Test Commusoft connection
   app.post("/api/test-commusoft", async (_req, res) => {
     try {
@@ -1505,25 +1616,30 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // Runs list
   app.get("/api/runs", async (req, res) => {
-    const limit = Math.min(Number(req.query.limit || 50), 200);
-    const store = await getControlStore();
-    await ensureSchedulesSeeded(store);
-    const runs = await store.listRuns(limit);
-    res.json({ runs });
+    try {
+      const limit = Math.min(Number(req.query.limit || 50), 200);
+      const store = await getControlStore();
+      await ensureSchedulesSeeded(store);
+      const runs = await store.listRuns(limit);
+      res.json({ runs });
+    } catch (e: any) {
+      console.error("[Runs] Failed to load runs:", e);
+      res.json({ runs: [], error: e?.message || String(e) });
+    }
   });
 
   // Pipeline Documentation - API specification for Commusoft integration
-	  app.get("/api/pipelines/:id/documentation", async (req, res) => {
-	    const id = req.params.id;
-	    const format = String(req.query.format || 'json').toLowerCase();
-	    const settings = await loadSettings();
-	    assertBigQueryOverridesAllowed(
-	      { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
-	      "Routes.pipelineDocumentation",
-	    );
+          app.get("/api/pipelines/:id/documentation", async (req, res) => {
+            const id = req.params.id;
+            const format = String(req.query.format || 'json').toLowerCase();
+            const settings = await loadSettings();
+            assertBigQueryOverridesAllowed(
+              { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
+              "Routes.pipelineDocumentation",
+            );
 
-	    const projectId = BIGQUERY_PROJECT_ID;
-	    const datasetId = BIGQUERY_DATASET_ID;
+            const projectId = BIGQUERY_PROJECT_ID;
+            const datasetId = BIGQUERY_DATASET_ID;
     
     try {
       let doc;
@@ -1558,17 +1674,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // List all available pipeline documentation
-	  app.get("/api/documentation", async (req, res) => {
-	    const settings = await loadSettings();
-	    assertBigQueryOverridesAllowed(
-	      { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
-	      "Routes.documentationIndex",
-	    );
-	    const projectId = BIGQUERY_PROJECT_ID;
-	    const datasetId = BIGQUERY_DATASET_ID;
-	    
-	    res.json({
-	      provider: 'Keystone',
+          app.get("/api/documentation", async (req, res) => {
+            const settings = await loadSettings();
+            assertBigQueryOverridesAllowed(
+              { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
+              "Routes.documentationIndex",
+            );
+            const projectId = BIGQUERY_PROJECT_ID;
+            const datasetId = BIGQUERY_DATASET_ID;
+            
+            res.json({
+              provider: 'Keystone',
       version: '1.0.0',
       pipelines: [
         {
@@ -1943,8 +2059,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       
       res.json(engineers);
     } catch (e: any) {
-      console.error("[2WayTest] Engineers fetch error:", e);
-      res.status(500).json({ error: e?.message || String(e) });
+      console.warn("[2WayTest] Engineers fetch error, attempting CSV fallback:", e?.message || e);
+      const fallback = loadEngineersFromCsvFallback();
+      if (fallback.length > 0) {
+        return res.json(fallback);
+      }
+      return res.json([]);
     }
   });
 

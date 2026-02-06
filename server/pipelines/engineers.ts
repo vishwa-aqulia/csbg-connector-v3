@@ -456,7 +456,7 @@ function loadShiftSchedulesFromCSV(): Map<number, ShiftSchedule> {
   for (const row of rows) {
     // Only use 'Normal' for core working hours (not Overtime)
     const shiftType = stripQuotes(
-      getHeaderAny(row, ["Shift_Type", "ShiftType", "Type", "shift_type", "shiftType"]) || "",
+      getHeaderAny(row, ["Shift_Type", "ShiftType", "Shift Type", "Type", "shift_type", "shiftType"]) || "",
     );
     if (shiftType.toLowerCase() !== 'normal') {
       continue;
@@ -479,10 +479,21 @@ function loadShiftSchedulesFromCSV(): Map<number, ShiftSchedule> {
     }
     
     const shiftId = parseInt(stripQuotes(getHeaderAny(row, ["Shift_Id", "ShiftID", "ShiftId", "Shift_ID"]) || "0"), 10);
-    const dayRaw = stripQuotes(getHeaderAny(row, ["Shift_day", "ShiftDay", "DayOfWeek", "Day"]) || "0");
-    const dayOfWeek = parseInt(dayRaw || "0", 10);
-    const startTime = stripQuotes(getHeaderAny(row, ["Shift_StartTime", "StartTime", "ShiftStartTime", "Start_Time"]) || "") || null;
-    const endTime = stripQuotes(getHeaderAny(row, ["Shift_EndTime", "EndTime", "ShiftEndTime", "End_Time"]) || "") || null;
+    const dayRaw = stripQuotes(
+      getHeaderAny(row, ["Shift_day", "ShiftDay", "Shift Day", "DayOfWeek", "Day Of Week", "Day"]) || "0",
+    );
+    let dayOfWeek = parseInt(dayRaw || "0", 10);
+    if (isNaN(dayOfWeek)) {
+      const key = String(dayRaw || "").trim().toLowerCase().slice(0, 3);
+      const map: Record<string, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+      if (key in map) dayOfWeek = map[key];
+    }
+    const startTime = stripQuotes(
+      getHeaderAny(row, ["Shift_StartTime", "Shift Start Time", "StartTime", "Start Time", "ShiftStartTime", "Start_Time"]) || "",
+    ) || null;
+    const endTime = stripQuotes(
+      getHeaderAny(row, ["Shift_EndTime", "Shift End Time", "EndTime", "End Time", "ShiftEndTime", "End_Time"]) || "",
+    ) || null;
     
     if (!shiftId || isNaN(dayOfWeek)) continue;
     const normalizedDay =

@@ -305,7 +305,27 @@ export async function runPublishQueuePipeline(settings: AppSettings, commusoft: 
   const table = dataset.table(tableId);
   const [exists] = await table.exists();
   if (!exists) {
-    throw new Error(`publish_queue table not found: ${projectId}.${datasetId}.${tableId}`);
+    console.log(`[PublishQueue] Creating publish_queue table: ${projectId}.${datasetId}.${tableId}`);
+    await dataset.createTable(tableId, {
+      schema: [
+        { name: "queue_id", type: "STRING", mode: "REQUIRED" },
+        { name: "run_id", type: "STRING", mode: "REQUIRED" },
+        { name: "schedule_date", type: "STRING", mode: "NULLABLE" },
+        { name: "job_id", type: "STRING", mode: "NULLABLE" },
+        { name: "change_type", type: "STRING", mode: "REQUIRED" },
+        { name: "from_engineer_id", type: "STRING", mode: "NULLABLE" },
+        { name: "to_engineer_id", type: "STRING", mode: "NULLABLE" },
+        { name: "from_start_time", type: "TIMESTAMP", mode: "NULLABLE" },
+        { name: "to_start_time", type: "TIMESTAMP", mode: "NULLABLE" },
+        { name: "payload_json", type: "STRING", mode: "NULLABLE" },
+        { name: "status", type: "STRING", mode: "REQUIRED" },
+        { name: "attempts", type: "INT64", mode: "NULLABLE" },
+        { name: "last_error", type: "STRING", mode: "NULLABLE" },
+        { name: "created_at", type: "TIMESTAMP", mode: "NULLABLE" },
+        { name: "updated_at", type: "TIMESTAMP", mode: "NULLABLE" },
+      ],
+    });
+    console.log(`[PublishQueue] Table created: ${projectId}.${datasetId}.${tableId}`);
   }
 
   const fullTable = `\`${projectId}.${datasetId}.${tableId}\``;
@@ -421,17 +441,17 @@ export async function runPublishQueuePipeline(settings: AppSettings, commusoft: 
         const diaryId = Number(r.job_id || payload?.jobId || payload?.job_id);
         if (!Number.isFinite(diaryId) || diaryId <= 0) {
           throw new Error(`Missing/invalid diary event id (job_id) for queue_id=${queueId}: job_id=${r.job_id}`);
-	        }
+                }
 
-	        const meta = await getDiaryMetaFromBigQuery(bq, projectId, datasetId, engineerScheduleTableId, diaryId);
-	        const durationMinutes = meta.scheduledMinutes;
-	        if (!durationMinutes) {
-	          throw new Error(
-	            `Missing scheduled_minutes for diary_id=${diaryId} in ${projectId}.${datasetId}.${engineerScheduleTableId}. Refusing to infer duration.`,
-	          );
-	        }
-	        const description = (payload?.description || meta.description || "Service").toString().slice(0, 240);
-	        const engineerNotes = (payload?.engineer_notes || payload?.engineerNotes || meta.engineerNotes || "").toString();
+                const meta = await getDiaryMetaFromBigQuery(bq, projectId, datasetId, engineerScheduleTableId, diaryId);
+                const durationMinutes = meta.scheduledMinutes;
+                if (!durationMinutes) {
+                  throw new Error(
+                    `Missing scheduled_minutes for diary_id=${diaryId} in ${projectId}.${datasetId}.${engineerScheduleTableId}. Refusing to infer duration.`,
+                  );
+                }
+                const description = (payload?.description || meta.description || "Service").toString().slice(0, 240);
+                const engineerNotes = (payload?.engineer_notes || payload?.engineerNotes || meta.engineerNotes || "").toString();
 
         const endDate = computeEndTime(startDate, durationMinutes);
 

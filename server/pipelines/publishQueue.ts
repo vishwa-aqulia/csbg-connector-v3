@@ -411,7 +411,18 @@ export async function runPublishQueuePipeline(settings: AppSettings, commusoft: 
     const queueId = String(r.queue_id || "").trim();
     if (!queueId) continue;
 
-    const claimedOk = await claimQueueRow(bq, projectId, datasetId, tableId, queueId);
+    let claimedOk = false;
+    try {
+      claimedOk = await claimQueueRow(bq, projectId, datasetId, tableId, queueId);
+    } catch (claimErr: any) {
+      const claimMsg = String(claimErr?.message || claimErr || "");
+      if (claimMsg.includes("streaming buffer")) {
+        console.warn(`[PublishQueue] queue_id=${queueId} still in streaming buffer, will retry next run.`);
+        skipped++;
+        continue;
+      }
+      throw claimErr;
+    }
     if (!claimedOk) {
       skipped++;
       continue;

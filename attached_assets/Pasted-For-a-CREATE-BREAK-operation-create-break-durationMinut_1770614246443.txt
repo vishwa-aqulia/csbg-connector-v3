@@ -1,0 +1,35 @@
+For a CREATE BREAK:
+
+{"operation": "create_break", "durationMinutes": 30}
+For a CREATE COLLECT PARTS:
+
+{"operation": "create_collect_parts", "durationMinutes": 15, "location": "Office/Store Room"}
+For a GENERIC CREATE:
+
+{"operation": "create", "description": "Travel Time", "durationMinutes": 20}
+Example INSERT (SQL):
+INSERT INTO aquila-479614.Commusoft_Scheduling.publish_queue
+(queue_id, run_id, schedule_date, job_id, change_type, to_engineer_id, to_start_time, payload_json, status, attempts, created_at, updated_at)
+VALUES
+(GENERATE_UUID(), 'scheduler-run-001', '2026-02-10', '12345', 'update', '67', TIMESTAMP('2026-02-10 09:00:00'), '{"description":"Boiler Service"}', 'PENDING', 0, CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP())
+Important rules:
+Always set status = 'PENDING' — the connector only picks up PENDING rows
+Always provide to_engineer_id and to_start_time — the connector will reject rows without these
+For updates, job_id must be a valid diary_id from the engineer_schedule table
+Don't touch rows with locked >= 2 in engineer_schedule — those are locked to their engineer in Commusoft
+The connector processes rows oldest-first and retries failures up to 5 times with exponential backoff
+After processing, rows are marked ACKED (success) or ERROR (failed)
+
+I'll add the Commusoft Scheduling Integration documentation to your README.
+
+The README now includes the full Commusoft Scheduling Integration documentation with:
+
+Architecture diagram showing the data flow from Keystone Suite through BigQuery to Commusoft
+BigQuery connection details (project, dataset, table, auth)
+Read tables - users_shifts (engineers with shifts/skills/locations) and engineer_schedule (diary events with customer/job details)
+Write table - publish_queue with all columns and requirements
+Change types - update, create_break, create_collect_parts, create with descriptions
+Payload JSON examples for each operation type
+Example SQL insert statement
+Important rules - PENDING status, required fields, locked events, retry logic
+Queue lifecycle - PENDING to ACKED/ERROR flow

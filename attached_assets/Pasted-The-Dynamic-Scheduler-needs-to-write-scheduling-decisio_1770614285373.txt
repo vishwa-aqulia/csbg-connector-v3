@@ -1,0 +1,92 @@
+The Dynamic Scheduler needs to write scheduling decisions to a BigQuery table called `publish_queue` so the CS_BG Connector can pick them up and push them into Commusoft. The table already exists in BigQuery and the connector is polling it every 30 minutes.
+
+## BigQuery Connection Details
+- Project: `aquila-479614`
+- Dataset: `Commusoft_Scheduling`
+- Table: `publish_queue`
+- Auth: Use the `BIGQUERY_SERVICE_ACCOUNT_JSON` secret (same one used elsewhere)
+
+## Tables to READ (input data for scheduling decisions)
+
+### `aquila-479614.Commusoft_Scheduling.users_shifts` — Engineers
+| Column | Type | Description |
+|--------|------|-------------|
+| engineer_id | INT | Unique engineer ID |
+| first_name | STRING | First name |
+| surname | STRING | Last name |
+| postcode | STRING | Engineer home postcode |
+| latitude | FLOAT | Geocoded lat from postcode |
+| longitude | FLOAT | Geocoded lng from postcode |
+| skills | STRING | Comma-separated skill names |
+| skills_array | STRING (repeated) | Skills as array |
+| shift_name | STRING | Shift pattern name |
+| shift_id | INT | Shift pattern ID |
+| mon_start, mon_end | STRING | Monday shift times (HH:mm) |
+| tue_start, tue_end | STRING | Tuesday shift times |
+| wed_start, wed_end | STRING | Wednesday shift times |
+| thu_start, thu_end | STRING | Thursday shift times |
+| fri_start, fri_end | STRING | Friday shift times |
+| sat_start, sat_end | STRING | Saturday shift times |
+| sun_start, sun_end | STRING | Sunday shift times |
+| extracted_at | STRING | When data was extracted |
+
+### `aquila-479614.Commusoft_Scheduling.engineer_schedule` — Diary Events
+| Column | Type | Description |
+|--------|------|-------------|
+| diary_id | INT | Unique diary event ID |
+| from_datetime | STRING | Event start (YYYY-MM-DD HH:mm:ss) |
+| to_datetime | STRING | Event end (YYYY-MM-DD HH:mm:ss) |
+| scheduled_minutes | INT | Duration in minutes |
+| engineer_id | INT | Assigned engineer ID |
+| engineer_name | STRING | Engineer first name |
+| engineer_surname | STRING | Engineer surname |
+| description | STRING | Event description |
+| engineer_notes | STRING | Notes for the engineer |
+| event_type | INT | Event type code |
+| table_pk_id | INT | Job ID (if job event) |
+| quoted_amount | STRING | Quote value |
+| parts_required | BOOL | Whether parts needed |
+| customer_first_name | STRING | Customer first name |
+| customer_surname | STRING | Customer surname |
+| customer_address_line1 | STRING | Customer address |
+| customer_postcode | STRING | Customer postcode |
+| customer_latitude | FLOAT | Customer geocoded lat |
+| customer_longitude | FLOAT | Customer geocoded lng |
+| engineer_skills | STRING | Skills this engineer has |
+| job_skills | STRING | Skills this job needs |
+| job_description_id | INT | Job description type ID |
+| locked | INT | Lock status: 0=unlocked, 1=locked time, 2=locked engineer, 3=locked both |
+| extracted_at | STRING | When data was extracted |
+
+## Table to WRITE (scheduling decisions)
+
+### `aquila-479614.Commusoft_Scheduling.publish_queue`
+When the scheduler makes a decision (reassign a job, add a break, move a time slot), insert a row:
+
+| Column | Type | Required | Description |
+|--------|------|----------|-------------|
+| queue_id | STRING | YES | Unique ID — use a UUID (e.g. `GENERATE_UUID()`) |
+| run_id | STRING | YES | Scheduler run batch ID — same UUID for all decisions in one run |
+| schedule_date | STRING | no | The date being scheduled (YYYY-MM-DD) |
+| job_id | STRING | no | The diary_id of the event being updated, OR a label like "break-{uuid}" for creates |
+| change_type | STRING | YES | Operation type — see below |
+| from_engineer_id | STRING | no | Original engineer (for reassignments) |
+| to_engineer_id | STRING | no | Engineer to assign to (REQUIRED for connector to process) |
+| from_start_time | TIMESTAMP | no | Original start time |
+| to_start_time | TIMESTAMP | no | New start time (REQUIRED for connector to process) |
+| payload_json | STRING | no | JSON string with extra details (see below) |
+| status | STRING | YES | Always set to `PENDING` |
+| attempts | INT | no | Set to `0` |
+| created_at | TIMESTAMP | no | Set to `CURRENT_TIMESTAMP()` |
+| updated_at | TIMESTAMP | no | Set to `CURRENT_TIMESTAMP()` |
+
+### change_type values and what happens:
+- `update` — Updates an existing diary event in Commusoft (moves time/engineer). Requires `job_id` = the diary_id.
+- `create_break` — Creates a new break event. Duration defaults to 30 min unless payload_json has `durationMinutes`.
+- `create_collect_parts` — Creates a "Collect Parts" event. Duration defaults to 15 min.
+- `create` — Creates a generic new diary event. Needs `description` and `durationMinutes` in payload_json.
+
+### payload_json examples:
+For an UPDATE (move job to different time/engineer):
+```json
+{"description": "Boiler Service", "engineer_notes": "Customer prefers morning"}

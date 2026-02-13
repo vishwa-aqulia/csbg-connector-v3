@@ -353,12 +353,11 @@ function loadCsvSkillMapping(): CsvSkillMapping | null {
       }
     }
     
-    // Parse Mapping CSV: TablePKID (job desc ID) -> SkillID where TableType=75
+    // Parse Mapping CSV: TableType=75: TablePKID (job desc ID) -> SkillID
     const jobDescriptionIdToSkillIds = new Map<number, number[]>();
     const mappingContent = fs.readFileSync(mappingFile, 'utf8');
     for (const line of mappingContent.split('\n').slice(1)) {
       if (!line.trim()) continue;
-      // CSV format: UUID,CreatedOnDateTime,CreatedByType,CreatedByID,ID,LastModifiedDateTime,TableType,TablePKID,SkillID
       const parts = line.split(',');
       if (parts.length >= 9) {
         const tableType = parseInt(parts[6]);
@@ -518,8 +517,8 @@ function lookupSkillFromCsv(jobDescriptionName: string | null | undefined): stri
 }
 
 /**
- * Look up skill from job_description_id using CSV mappings (MappingSkills.csv).
- * This is the primary CSV-based lookup that works without per-job API calls.
+ * Look up skill from job_description_id using CSV mappings (MappingSkills.csv, TableType=75).
+ * This is the primary CSV-based lookup for job skills.
  */
 function lookupSkillFromCsvById(jobDescriptionId: number | null | undefined): string | null {
   if (!jobDescriptionId) return null;
@@ -1571,16 +1570,22 @@ export async function buildDiaryExtractPreview(
           skillIdFromJob = skillIdNum;
         }
       }
-      // NOTE: If no skill is found, job_skills remains empty string
-      // We do NOT use description as a fallback - this is intentional
+      // NOTE: If no API skill is found, CSV lookups below will try to resolve job_skills
 
       // ----------- STEP 1b: CSV-based skill lookup by job_description_id -----------
-      // This is the primary CSV-driven approach using MappingSkills.csv, Settings_Skills.csv, Settings_Jobdescriptions.csv
       if (!job_skills && job_description_id) {
         const csvSkillById = lookupSkillFromCsvById(job_description_id);
         if (csvSkillById) {
           job_skills = csvSkillById;
-          console.log(`[DiaryExtract] Job skill from CSV by job_description_id=${job_description_id}: "${csvSkillById}"`);
+        }
+      }
+
+      // ----------- STEP 1b2: CSV text-based skill lookup using diary event description -----------
+      // The diary event's description field (e.g. "Domestic - Gas Work - NG") matches a job description name
+      if (!job_skills && description) {
+        const csvSkillByName = lookupSkillFromCsv(description);
+        if (csvSkillByName) {
+          job_skills = csvSkillByName;
         }
       }
 

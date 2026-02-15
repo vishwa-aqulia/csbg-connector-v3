@@ -108,7 +108,7 @@ export interface DiaryEventRow {
   engineer_skills: string;
   job_skills: string;
   job_description_id: number | null;
-  locked: number;  // lock_event code: 0=unlocked, 1=locked to date/time, 2=locked to engineer, 3=locked to date/time/engineer
+  locked: number;  // lock_event code: 0=unlocked, 1=locked to engineer, 2=locked to date/time and engineer, 3=fully locked
   extracted_at: string;
 }
 
@@ -1444,7 +1444,7 @@ export async function buildDiaryExtractPreview(
     
     // -----------------------------------------------------------------------
     // LOCKED LOGIC:
-    // Send the actual lock_event code: 0=unlocked, 1=locked to date/time, 2=locked to engineer, 3=locked to date/time/engineer
+    // Send the actual lock_event code: 0=unlocked, 1=locked to engineer, 2=locked to date/time and engineer, 3=fully locked
     // Non-job events (holiday/meeting/private) → default to code 3 (fully locked)
     // -----------------------------------------------------------------------
     const apiLockValue = getAny(d, ['lock_event', 'lockEvent', 'LockEvent', 'locked', 'isLocked']);

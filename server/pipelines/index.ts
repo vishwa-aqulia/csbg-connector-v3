@@ -409,7 +409,7 @@ export async function runDiaryExtractToBigQuery(settings: AppSettings) {
     { name: "engineer_skills", type: "STRING" },
     { name: "job_skills", type: "STRING" },
     { name: "job_description_id", type: "INT64" },
-    { name: "locked", type: "INT64" },  // lock_event code: 0=unlocked, 1=locked to date/time, 2=locked to engineer, 3=locked to all
+    { name: "locked", type: "INT64" },  // lock_event code: 0=unlocked, 1=locked to engineer, 2=locked to date/time, 3=fully locked (date/time and engineer)
     { name: "extracted_at", type: "TIMESTAMP" },
   ];
 

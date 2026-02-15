@@ -2120,8 +2120,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const lockDescriptions: Record<number, string> = {
         0: "Unlocked",
         1: "Locked to engineer",
-        2: "Locked to date/time and engineer",
-        3: "Fully locked",
+        2: "Locked to date/time",
+        3: "Fully locked (date/time and engineer)",
       };
       const lockDescription = lockDescriptions[lockCode] || `Unknown lock code (${lockCode})`;
 

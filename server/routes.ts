@@ -2116,10 +2116,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       
       const redirectDetails = matchingEvent.redirectDetails && typeof matchingEvent.redirectDetails === 'object' ? matchingEvent.redirectDetails : {};
       
-      // Log raw event structure to understand field names
+      const lockCode = Number(lockValue) || 0;
+      const lockDescriptions: Record<number, string> = {
+        0: "Unlocked",
+        1: "Locked to date/time",
+        2: "Locked to date/time and engineer",
+        3: "Fully locked",
+      };
+      const lockDescription = lockDescriptions[lockCode] || `Unknown lock code (${lockCode})`;
+
       console.log(`[2WayTest] Raw matching event fields:`, Object.keys(matchingEvent));
       console.log(`[2WayTest] lock_event raw value:`, lockValue, typeof lockValue);
-      console.log(`[2WayTest] Sample raw event:`, JSON.stringify(matchingEvent, null, 2).substring(0, 500));
+      console.log(`[2WayTest] lock_code: ${lockCode}, lock_description: ${lockDescription}`);
+      console.log(`[2WayTest] description: ${matchingEvent.title || matchingEvent.Title || matchingEvent.description}`);
       
       res.json({
         diary_id: Number(matchingEvent.id || matchingEvent.ID),
@@ -2131,7 +2140,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         description: matchingEvent.title || matchingEvent.Title || matchingEvent.description || 'Diary Event',
         uuid: matchingEvent.uuid || matchingEvent.UUID,
         locked,
-        lock_event_raw: lockValue,
+        lock_code: lockCode,
+        lock_description: lockDescription,
         _raw_keys: Object.keys(matchingEvent),
       });
     } catch (e: any) {

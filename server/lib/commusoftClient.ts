@@ -126,15 +126,24 @@ function redactUrl(urlStr: string): string {
 function extractRecords(body: any): any[] {
   if (!body) return [];
   if (Array.isArray(body)) return body;
-  // Common wrapper keys from various API responses
   const candidates = [
     "Data", "data", "Results", "results", "Items", "items", "Records", "records",
     "Users", "users", "Customers", "customers", "Diary", "diary", "Entries", "entries",
     "Contacts", "contacts", "Suppliers", "suppliers", "Events", "events",
-    "Skills", "skills", "Skill", "skill", "JobTypes", "jobtypes", "JobType", "jobtype"
+    "Skills", "skills", "Skill", "skill", "JobTypes", "jobtypes", "JobType", "jobtype",
+    "JobDescriptions", "jobdescriptions", "Jobdescriptions", "jobDescriptions",
+    "Descriptions", "descriptions"
   ];
   for (const key of candidates) {
     if (Array.isArray((body as any)[key])) return (body as any)[key];
+  }
+  if (typeof body === "object") {
+    const keys = Object.keys(body);
+    for (const key of keys) {
+      if (Array.isArray(body[key]) && body[key].length > 0) {
+        return body[key];
+      }
+    }
   }
   return [];
 }

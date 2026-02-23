@@ -38,6 +38,14 @@
       "sales": {
         "datasetId": "Commusoft_Scheduling",
         "tableId": "sales_data"
+      },
+      "customerData": {
+        "datasetId": "ai_intergration_data",
+        "tableId": "customer_data"
+      },
+      "jobDescriptions": {
+        "datasetId": "ai_intergration_data",
+        "tableId": "job_descriptions"
       }
     }
   },
@@ -66,6 +74,16 @@
       "enabled": false,
       "timezone": "Europe/London",
       "cron": "15 3 * * *"
+    },
+    "customerData": {
+      "enabled": false,
+      "timezone": "Europe/London",
+      "cron": "30 3 * * *"
+    },
+    "jobDescriptions": {
+      "enabled": false,
+      "timezone": "Europe/London",
+      "cron": "0 4 * * 1"
     }
   },
   "twoWaySync": {

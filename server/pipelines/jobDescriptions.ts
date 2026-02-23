@@ -141,17 +141,57 @@ Rules:
 
 // ─── Fetch from Commusoft ─────────────────────────────────────────────────────
 
+function getFieldCI(obj: any, ...names: string[]): any {
+  if (!obj || typeof obj !== "object") return undefined;
+  for (const name of names) {
+    if (obj[name] !== undefined) return obj[name];
+  }
+  const lower = names.map((n) => n.toLowerCase());
+  for (const key of Object.keys(obj)) {
+    if (lower.includes(key.toLowerCase())) return obj[key];
+  }
+  return undefined;
+}
+
+function normalizeJobDescription(raw: any): CommusoftJobDescription | null {
+  const id = getFieldCI(raw, "id", "ID", "Id");
+  const description = getFieldCI(raw, "description", "Description", "name", "Name");
+  if (id == null || !description) return null;
+  return {
+    id: Number(id),
+    description: String(description),
+    timetocomplete: getFieldCI(raw, "timetocomplete", "TimeToComplete", "duration") ?? null,
+    price: getFieldCI(raw, "price", "Price") ?? null,
+    appearincustomerlogin: getFieldCI(raw, "appearincustomerlogin", "AppearInCustomerLogin"),
+    appearinwebbooking: getFieldCI(raw, "appearinwebbooking", "AppearInWebBooking"),
+  };
+}
+
 async function fetchJobDescriptions(
   commusoft: CommusoftClient
 ): Promise<CommusoftJobDescription[]> {
-  // This endpoint returns a small list (typically < 100 items), no pagination needed.
-  // listAll() handles pagination anyway if the API does page it.
-  const items: CommusoftJobDescription[] = await commusoft.listAll(
-    "/jobdescriptions",
-    {}
-  );
-  console.log(`[JobDescriptions] Fetched ${items.length} job descriptions from Commusoft`);
-  return items;
+  const rawItems = await commusoft.listAll("/jobdescriptions", {});
+
+  if (rawItems.length === 0) {
+    console.warn("[JobDescriptions] listAll returned 0 items — trying raw getJson fallback");
+    const rawBody = await commusoft.getJson("/jobdescriptions");
+    if (rawBody && typeof rawBody === "object") {
+      console.log(`[JobDescriptions] Raw response keys: ${Object.keys(rawBody).join(", ")}`);
+      const arr = Array.isArray(rawBody)
+        ? rawBody
+        : Object.values(rawBody).find((v) => Array.isArray(v)) as any[] || [];
+      if (arr.length > 0) {
+        console.log(`[JobDescriptions] Fallback found ${arr.length} items, sample keys: ${Object.keys(arr[0]).join(", ")}`);
+        const normalized = arr.map(normalizeJobDescription).filter(Boolean) as CommusoftJobDescription[];
+        console.log(`[JobDescriptions] Fetched ${normalized.length} job descriptions from Commusoft (via fallback)`);
+        return normalized;
+      }
+    }
+  }
+
+  const normalized = rawItems.map(normalizeJobDescription).filter(Boolean) as CommusoftJobDescription[];
+  console.log(`[JobDescriptions] Fetched ${normalized.length} job descriptions from Commusoft`);
+  return normalized;
 }
 
 // ─── Build preview (fetch + enrich) ──────────────────────────────────────────

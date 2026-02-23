@@ -132,7 +132,8 @@ function extractRecords(body: any): any[] {
     "Contacts", "contacts", "Suppliers", "suppliers", "Events", "events",
     "Skills", "skills", "Skill", "skill", "JobTypes", "jobtypes", "JobType", "jobtype",
     "JobDescriptions", "jobdescriptions", "Jobdescriptions", "jobDescriptions",
-    "Descriptions", "descriptions"
+    "Descriptions", "descriptions",
+    "CustomerTypes", "customertypes", "Customertypes", "customerTypes"
   ];
   for (const key of candidates) {
     if (Array.isArray((body as any)[key])) return (body as any)[key];

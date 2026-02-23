@@ -19,6 +19,7 @@ import {
   BIGQUERY_AI_DATASET_ID,
   BIGQUERY_CUSTOMER_DATA_TABLE_ID,
   BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID,
+  BIGQUERY_CUSTOMER_TYPES_TABLE_ID,
 } from "@/lib/bigqueryConfig";
 
 interface TwoWaySyncSettings {
@@ -60,6 +61,7 @@ interface AppSettings {
       salesOpportunities?: { datasetId: string; tableId: string };
       customerData?: { datasetId: string; tableId: string };
       jobDescriptions?: { datasetId: string; tableId: string };
+      customerTypes?: { datasetId: string; tableId: string };
     };
   };
   twoWaySync?: TwoWaySyncSettings;
@@ -93,6 +95,8 @@ export default function Settings() {
   const [bqCustomerDataTable, setBqCustomerDataTable] = useState<string>(BIGQUERY_CUSTOMER_DATA_TABLE_ID);
   const [bqJobDescDataset, setBqJobDescDataset] = useState<string>(BIGQUERY_AI_DATASET_ID);
   const [bqJobDescTable, setBqJobDescTable] = useState<string>(BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID);
+  const [bqCustTypesDataset, setBqCustTypesDataset] = useState<string>(BIGQUERY_AI_DATASET_ID);
+  const [bqCustTypesTable, setBqCustTypesTable] = useState<string>(BIGQUERY_CUSTOMER_TYPES_TABLE_ID);
 
   const [endUsers, setEndUsers] = useState<string>("Users");
   const [endEngineerShifts, setEndEngineerShifts] = useState<string>("Settings_EngineerShifts");
@@ -152,6 +156,8 @@ export default function Settings() {
       setBqCustomerDataTable(s.bigquery.pipelines?.customerData?.tableId || BIGQUERY_CUSTOMER_DATA_TABLE_ID);
       setBqJobDescDataset(s.bigquery.pipelines?.jobDescriptions?.datasetId || BIGQUERY_AI_DATASET_ID);
       setBqJobDescTable(s.bigquery.pipelines?.jobDescriptions?.tableId || BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID);
+      setBqCustTypesDataset(s.bigquery.pipelines?.customerTypes?.datasetId || BIGQUERY_AI_DATASET_ID);
+      setBqCustTypesTable(s.bigquery.pipelines?.customerTypes?.tableId || BIGQUERY_CUSTOMER_TYPES_TABLE_ID);
 
       setHasToken(Boolean(data.secrets?.hasCommusoftAuth ?? data.secrets?.hasCommusoftToken));
       setHasLegacyToken(Boolean(data.secrets?.hasCommusoftToken));
@@ -246,6 +252,7 @@ export default function Settings() {
             sales: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_SALES_TABLE_ID },
             customerData: { datasetId: bqCustomerDataDataset, tableId: bqCustomerDataTable },
             jobDescriptions: { datasetId: bqJobDescDataset, tableId: bqJobDescTable },
+            customerTypes: { datasetId: bqCustTypesDataset, tableId: bqCustTypesTable },
           },
         },
       };
@@ -657,6 +664,31 @@ export default function Settings() {
                 placeholder={BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID}
                 className="font-mono"
                 data-testid="input-bq-jobdesc-table"
+              />
+            </div>
+          </div>
+
+          <Separator className="my-4" />
+          <div className="font-medium mb-2">Customer Types (AI Integration)</div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Dataset</Label>
+              <Input 
+                value={bqCustTypesDataset} 
+                onChange={(e) => setBqCustTypesDataset(e.target.value)}
+                placeholder={BIGQUERY_AI_DATASET_ID}
+                className="font-mono"
+                data-testid="input-bq-custtypes-dataset"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Table</Label>
+              <Input 
+                value={bqCustTypesTable} 
+                onChange={(e) => setBqCustTypesTable(e.target.value)}
+                placeholder={BIGQUERY_CUSTOMER_TYPES_TABLE_ID}
+                className="font-mono"
+                data-testid="input-bq-custtypes-table"
               />
             </div>
           </div>

@@ -115,7 +115,7 @@ function loadEngineersFromCsvFallback(): Array<{ id: number; name: string }> {
 const pipelineLocks = new Map<string, boolean>();
 
 function pipelineIdFromParam(id: string): PipelineId {
-  if (id === "engineers" || id === "diaryExtract" || id === "publishQueue" || id === "salesOpportunities" || id === "customerData" || id === "jobDescriptions") return id;
+  if (id === "engineers" || id === "diaryExtract" || id === "publishQueue" || id === "salesOpportunities" || id === "customerData" || id === "jobDescriptions" || id === "customerTypes") return id;
   throw new Error(`Unknown pipeline: ${id}`);
 }
 

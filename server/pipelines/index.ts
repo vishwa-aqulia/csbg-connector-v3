@@ -18,16 +18,25 @@ import {
   JOB_DESCRIPTIONS_BIGQUERY_SCHEMA,
   type JobDescriptionRow,
 } from "./jobDescriptions";
+import {
+  buildCustomerTypesPreview,
+  buildAllCustomerTypes,
+  CUSTOMER_TYPES_BIGQUERY_SCHEMA,
+  type CustomerTypeRow,
+} from "./customerTypes";
 import fs from "fs/promises";
 import path from "path";
 
-export type PipelineId = "engineers" | "diaryExtract" | "publishQueue" | "salesOpportunities" | "customerData" | "jobDescriptions";
+export type PipelineId = "engineers" | "diaryExtract" | "publishQueue" | "salesOpportunities" | "customerData" | "jobDescriptions" | "customerTypes";
 
 const CUSTOMER_DATA_DATASET_ID = "ai_intergration_data";
 const CUSTOMER_DATA_TABLE_ID   = "customer_data";
 
 const JOB_DESC_DATASET_ID = "ai_intergration_data";
 const JOB_DESC_TABLE_ID   = "job_descriptions";
+
+const CUSTOMER_TYPES_DATASET_ID = "ai_intergration_data";
+const CUSTOMER_TYPES_TABLE_ID   = "customer_types";
 
 export interface PipelineMeta {
   id: PipelineId;
@@ -77,6 +86,13 @@ export const PIPELINES: PipelineMeta[] = [
     id: "jobDescriptions",
     name: "Job Descriptions + AI Phrases (AI Integration)",
     description: "Fetches Commusoft job descriptions and enriches each with OpenAI-generated customer phrases → ai_intergration_data.job_descriptions. Powers the AI receptionist job-type matching.",
+    direction: "one_way",
+    status: "ready",
+  },
+  {
+    id: "customerTypes",
+    name: "Customer Types (AI Integration)",
+    description: "Fetches all Commusoft customer types (Domestic, Commercial, Landlord, etc.) → ai_intergration_data.customer_types. Used by the AI receptionist to automatically select the correct customer type ID when creating new customers.",
     direction: "one_way",
     status: "ready",
   },
@@ -251,6 +267,10 @@ export async function previewPipeline(id: PipelineId, settings: AppSettings, opt
 
   if (id === "jobDescriptions") {
     return await buildJobDescriptionsPreview(settings, commusoft, previewLimit ?? 3);
+  }
+
+  if (id === "customerTypes") {
+    return await buildCustomerTypesPreview(settings, commusoft);
   }
   
   return {
@@ -830,6 +850,66 @@ async function runJobDescriptionsToBigQuery(settings: AppSettings) {
   };
 }
 
+async function runCustomerTypesToBigQuery(settings: AppSettings) {
+  const commusoft = getCommusoftClient(settings);
+
+  const { rows, stats } = await buildAllCustomerTypes(settings, commusoft);
+
+  const bq = getBigQuery(settings);
+  if (!bq) {
+    return {
+      rowsExtracted: rows.length,
+      rowsLoaded: 0,
+      stats,
+      message: "BigQuery not enabled – customer types fetched but not written.",
+    };
+  }
+
+  const datasetId = settings.bigquery.pipelines?.customerTypes?.datasetId || CUSTOMER_TYPES_DATASET_ID;
+  const tableId   = settings.bigquery.pipelines?.customerTypes?.tableId || CUSTOMER_TYPES_TABLE_ID;
+  const projectId = BIGQUERY_PROJECT_ID;
+
+  const dataset = await ensureDataset(bq, datasetId);
+  const table   = dataset.table(tableId);
+
+  const [tableExists] = await table.exists();
+  if (!tableExists) {
+    console.log(`[CustomerTypes] Creating table ${datasetId}.${tableId}`);
+    await dataset.createTable(tableId, { schema: CUSTOMER_TYPES_BIGQUERY_SCHEMA });
+  }
+
+  if (rows.length === 0) {
+    return { rowsExtracted: 0, rowsLoaded: 0, stats, message: "No customer types found in Commusoft." };
+  }
+
+  const tmpDir    = process.env.TMPDIR || "/tmp";
+  const ndjsonPath = `${tmpDir}/customer_types_${Date.now()}.ndjson`;
+  const cleanRows  = rows.map((r: CustomerTypeRow) => ({
+    ...r,
+    extracted_at: r.extracted_at ? new Date(r.extracted_at).toISOString() : new Date().toISOString(),
+  }));
+
+  await fs.writeFile(ndjsonPath, cleanRows.map((r) => JSON.stringify(r)).join("\n"), "utf-8");
+
+  console.log(`[CustomerTypes] Writing ${rows.length} rows to ${datasetId}.${tableId}`);
+  const [loadJob] = await table.load(ndjsonPath, {
+    sourceFormat: "NEWLINE_DELIMITED_JSON",
+    writeDisposition: "WRITE_TRUNCATE",
+    schema: { fields: CUSTOMER_TYPES_BIGQUERY_SCHEMA },
+  });
+  await (loadJob as any).promise?.() ?? loadJob;
+  await fs.unlink(ndjsonPath).catch(() => {});
+
+  console.log(`[CustomerTypes] Sync complete: ${rows.length} rows written`);
+
+  return {
+    rowsExtracted: rows.length,
+    rowsLoaded: rows.length,
+    stats,
+    message: `Customer types synced → ${projectId}.${datasetId}.${tableId} (${rows.length} rows)`,
+  };
+}
+
 export async function runPipeline(id: PipelineId, settings: AppSettings) {
   if (id === "engineers") {
     return await runEngineersToBigQuery(settings);
@@ -856,6 +936,10 @@ export async function runPipeline(id: PipelineId, settings: AppSettings) {
 
   if (id === "jobDescriptions") {
     return await runJobDescriptionsToBigQuery(settings);
+  }
+
+  if (id === "customerTypes") {
+    return await runCustomerTypesToBigQuery(settings);
   }
 
   return { rowsExtracted: 0, rowsLoaded: 0, message: "Coming soon" };

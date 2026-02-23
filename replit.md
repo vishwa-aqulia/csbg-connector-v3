@@ -39,6 +39,7 @@ The application includes several data pipelines operating in an API-first mode, 
 - **Sales Opportunities Pipeline**: Extracts sales and job data from Commusoft API and syncs to BigQuery using a full refresh strategy. It aggregates data from various sales-related endpoints to provide a detailed profit breakdown schema.
 - **Customer Data Pipeline**: Extracts all customer records (names, addresses, postcodes, phone numbers in E.164 format, emails) from Commusoft API and syncs to `ai_intergration_data.customer_data` in BigQuery using MERGE (upsert + delete). Powers the AI receptionist caller-ID lookup.
 - **Job Descriptions Pipeline**: Fetches Commusoft job descriptions and enriches each with OpenAI-generated keywords and customer phrases. Writes to `ai_intergration_data.job_descriptions` using WRITE_TRUNCATE. Powers the AI receptionist job-type matching. Scheduled weekly (Monday 04:00) since each run calls OpenAI.
+- **Customer Types Pipeline**: Fetches all Commusoft customer types (Domestic, Commercial, Landlord, etc.) and writes to `ai_intergration_data.customer_types` using WRITE_TRUNCATE. Used by the AI receptionist to automatically select the correct customer type ID when creating new customers. Scheduled weekly (Monday 04:30).
 - **Two-Way Sync**: Supports updating Commusoft diary events via `PUT /diaryevents/{numeric_id}` for future/editable events, including conflict resolution logic to prioritize Commusoft's state.
 
 ### Automatic Scheduling

@@ -9,4 +9,5 @@ export const BIGQUERY_SALES_TABLE_ID = "sales_data" as const;
 export const BIGQUERY_AI_DATASET_ID = "ai_intergration_data" as const;
 export const BIGQUERY_CUSTOMER_DATA_TABLE_ID = "customer_data" as const;
 export const BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID = "job_descriptions" as const;
+export const BIGQUERY_CUSTOMER_TYPES_TABLE_ID = "customer_types" as const;
 

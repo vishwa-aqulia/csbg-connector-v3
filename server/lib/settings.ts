@@ -42,6 +42,7 @@ export interface BigQuerySettings {
     publishQueue?: PipelineTableConfig;
     customerData?: PipelineTableConfig;
     jobDescriptions?: PipelineTableConfig;
+    customerTypes?: PipelineTableConfig;
   };
 }
 
@@ -59,6 +60,7 @@ export interface PipelinesSettings {
   salesOpportunities: PipelineScheduleSettings;
   customerData: PipelineScheduleSettings;
   jobDescriptions: PipelineScheduleSettings;
+  customerTypes: PipelineScheduleSettings;
 }
 
 export interface TwoWaySyncSettings {
@@ -136,6 +138,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
       enabled: false,
       timezone: "Europe/London",
       cron: "0 4 * * 1", // weekly on Monday at 04:00
+    },
+    customerTypes: {
+      enabled: false,
+      timezone: "Europe/London",
+      cron: "30 4 * * 1", // weekly Monday 04:30
     },
   },
   twoWaySync: {

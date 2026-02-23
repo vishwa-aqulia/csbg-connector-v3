@@ -811,21 +811,22 @@ async function runJobDescriptionsToBigQuery(settings: AppSettings) {
     "utf-8"
   );
 
-  console.log(`[JobDescriptions] Loading ${rows.length} rows into ${datasetId}.${tableId}`);
+  console.log(`[JobDescriptions] Writing ${rows.length} rows to ${datasetId}.${tableId}`);
   const [loadJob] = await table.load(ndjsonPath, {
     sourceFormat: "NEWLINE_DELIMITED_JSON",
     writeDisposition: "WRITE_TRUNCATE",
+    schema: { fields: JOB_DESCRIPTIONS_BIGQUERY_SCHEMA },
   });
   await (loadJob as any).promise?.() ?? loadJob;
   await fs.unlink(ndjsonPath).catch(() => {});
 
-  console.log(`[JobDescriptions] Loaded ${rows.length} job descriptions to BigQuery`);
+  console.log(`[JobDescriptions] Sync complete: ${rows.length} rows written`);
 
   return {
     rowsExtracted: rows.length,
     rowsLoaded: rows.length,
     stats,
-    message: `Job descriptions sync complete → ${projectId}.${datasetId}.${tableId} (${rows.length} rows, WRITE_TRUNCATE)`,
+    message: `Job descriptions synced → ${projectId}.${datasetId}.${tableId} (${rows.length} rows, ${stats.enrichedCount} enriched by OpenAI)`,
   };
 }
 

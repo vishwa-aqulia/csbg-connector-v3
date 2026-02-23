@@ -40,6 +40,8 @@ export interface BigQuerySettings {
     sales?: PipelineTableConfig;
     salesOpportunities?: PipelineTableConfig;
     publishQueue?: PipelineTableConfig;
+    customerData?: PipelineTableConfig;
+    jobDescriptions?: PipelineTableConfig;
   };
 }
 

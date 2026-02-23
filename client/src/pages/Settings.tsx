@@ -16,6 +16,9 @@ import {
   BIGQUERY_PROJECT_ID,
   BIGQUERY_PUBLISH_QUEUE_TABLE_ID,
   BIGQUERY_SALES_TABLE_ID,
+  BIGQUERY_AI_DATASET_ID,
+  BIGQUERY_CUSTOMER_DATA_TABLE_ID,
+  BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID,
 } from "@/lib/bigqueryConfig";
 
 interface TwoWaySyncSettings {
@@ -55,6 +58,8 @@ interface AppSettings {
       publishQueue?: { datasetId: string; tableId: string };
       sales?: { datasetId: string; tableId: string };
       salesOpportunities?: { datasetId: string; tableId: string };
+      customerData?: { datasetId: string; tableId: string };
+      jobDescriptions?: { datasetId: string; tableId: string };
     };
   };
   twoWaySync?: TwoWaySyncSettings;
@@ -234,6 +239,8 @@ export default function Settings() {
             diaryExtract: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_JOBS_TABLE_ID },
             publishQueue: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_PUBLISH_QUEUE_TABLE_ID },
             sales: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_SALES_TABLE_ID },
+            customerData: { datasetId: BIGQUERY_AI_DATASET_ID, tableId: BIGQUERY_CUSTOMER_DATA_TABLE_ID },
+            jobDescriptions: { datasetId: BIGQUERY_AI_DATASET_ID, tableId: BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID },
           },
         },
       };

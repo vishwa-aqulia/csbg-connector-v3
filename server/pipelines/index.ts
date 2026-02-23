@@ -663,8 +663,8 @@ async function runCustomerDataToBigQuery(settings: AppSettings) {
     };
   }
 
-  const datasetId = CUSTOMER_DATA_DATASET_ID;
-  const tableId   = CUSTOMER_DATA_TABLE_ID;
+  const datasetId = settings.bigquery.pipelines?.customerData?.datasetId || CUSTOMER_DATA_DATASET_ID;
+  const tableId   = settings.bigquery.pipelines?.customerData?.tableId || CUSTOMER_DATA_TABLE_ID;
   const projectId = BIGQUERY_PROJECT_ID;
 
   const dataset = await ensureDataset(bq, datasetId);
@@ -774,8 +774,8 @@ async function runJobDescriptionsToBigQuery(settings: AppSettings) {
     };
   }
 
-  const datasetId = JOB_DESC_DATASET_ID;
-  const tableId   = JOB_DESC_TABLE_ID;
+  const datasetId = settings.bigquery.pipelines?.jobDescriptions?.datasetId || JOB_DESC_DATASET_ID;
+  const tableId   = settings.bigquery.pipelines?.jobDescriptions?.tableId || JOB_DESC_TABLE_ID;
   const projectId = BIGQUERY_PROJECT_ID;
 
   const dataset = await ensureDataset(bq, datasetId);

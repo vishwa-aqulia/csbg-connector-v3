@@ -56,6 +56,7 @@ export interface PipelinesSettings {
   sales: PipelineScheduleSettings;
   salesOpportunities: PipelineScheduleSettings;
   customerData: PipelineScheduleSettings;
+  jobDescriptions: PipelineScheduleSettings;
 }
 
 export interface TwoWaySyncSettings {
@@ -128,6 +129,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
       enabled: false,
       timezone: "Europe/London",
       cron: "30 3 * * *", // daily at 03:30
+    },
+    jobDescriptions: {
+      enabled: false,
+      timezone: "Europe/London",
+      cron: "0 4 * * 1", // weekly on Monday at 04:00
     },
   },
   twoWaySync: {

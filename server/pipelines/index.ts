@@ -12,13 +12,22 @@ import {
   CUSTOMER_DATA_BIGQUERY_SCHEMA,
   type CustomerDataRow,
 } from "./customerData";
+import {
+  buildJobDescriptionsPreview,
+  buildAllJobDescriptions,
+  JOB_DESCRIPTIONS_BIGQUERY_SCHEMA,
+  type JobDescriptionRow,
+} from "./jobDescriptions";
 import fs from "fs/promises";
 import path from "path";
 
-export type PipelineId = "engineers" | "diaryExtract" | "publishQueue" | "salesOpportunities" | "customerData";
+export type PipelineId = "engineers" | "diaryExtract" | "publishQueue" | "salesOpportunities" | "customerData" | "jobDescriptions";
 
 const CUSTOMER_DATA_DATASET_ID = "ai_intergration_data";
 const CUSTOMER_DATA_TABLE_ID   = "customer_data";
+
+const JOB_DESC_DATASET_ID = "ai_intergration_data";
+const JOB_DESC_TABLE_ID   = "job_descriptions";
 
 export interface PipelineMeta {
   id: PipelineId;
@@ -61,6 +70,13 @@ export const PIPELINES: PipelineMeta[] = [
     id: "customerData",
     name: "Customer Data (AI Integration)",
     description: "Customer names, addresses, postcodes, emails and phone numbers → ai_intergration_data.customer_data. Powers the AI receptionist caller-ID lookup.",
+    direction: "one_way",
+    status: "ready",
+  },
+  {
+    id: "jobDescriptions",
+    name: "Job Descriptions + AI Phrases (AI Integration)",
+    description: "Fetches Commusoft job descriptions and enriches each with OpenAI-generated customer phrases → ai_intergration_data.job_descriptions. Powers the AI receptionist job-type matching.",
     direction: "one_way",
     status: "ready",
   },
@@ -231,6 +247,10 @@ export async function previewPipeline(id: PipelineId, settings: AppSettings, opt
 
   if (id === "customerData") {
     return await buildCustomerDataPreview(settings, commusoft, previewLimit ?? 50);
+  }
+
+  if (id === "jobDescriptions") {
+    return await buildJobDescriptionsPreview(settings, commusoft, previewLimit ?? 3);
   }
   
   return {
@@ -737,6 +757,78 @@ async function runCustomerDataToBigQuery(settings: AppSettings) {
   };
 }
 
+async function runJobDescriptionsToBigQuery(settings: AppSettings) {
+  const commusoft = getCommusoftClient(settings);
+
+  console.log("[JobDescriptions] Starting enrichment + sync to BigQuery...");
+
+  const { rows, stats } = await buildAllJobDescriptions(settings, commusoft);
+
+  const bq = getBigQuery(settings);
+  if (!bq) {
+    return {
+      rowsExtracted: rows.length,
+      rowsLoaded: 0,
+      stats,
+      message: "BigQuery not enabled – enrichment succeeded but did not write.",
+    };
+  }
+
+  const datasetId = JOB_DESC_DATASET_ID;
+  const tableId   = JOB_DESC_TABLE_ID;
+  const projectId = BIGQUERY_PROJECT_ID;
+
+  const dataset = await ensureDataset(bq, datasetId);
+  const table   = dataset.table(tableId);
+
+  const [tableExists] = await table.exists();
+  if (!tableExists) {
+    console.log(`[JobDescriptions] Creating table ${datasetId}.${tableId}`);
+    await dataset.createTable(tableId, { schema: JOB_DESCRIPTIONS_BIGQUERY_SCHEMA });
+  }
+
+  if (rows.length === 0) {
+    return {
+      rowsExtracted: 0,
+      rowsLoaded: 0,
+      stats,
+      message: "No job descriptions found in Commusoft.",
+    };
+  }
+
+  const tmpDir    = process.env.TMPDIR || "/tmp";
+  const ndjsonPath = `${tmpDir}/job_descriptions_${Date.now()}.ndjson`;
+  const cleanRows  = rows.map((r: JobDescriptionRow) => ({
+    ...r,
+    enriched_at: r.enriched_at
+      ? new Date(r.enriched_at).toISOString()
+      : new Date().toISOString(),
+  }));
+
+  await fs.writeFile(
+    ndjsonPath,
+    cleanRows.map((r) => JSON.stringify(r)).join("\n"),
+    "utf-8"
+  );
+
+  console.log(`[JobDescriptions] Loading ${rows.length} rows into ${datasetId}.${tableId}`);
+  const [loadJob] = await table.load(ndjsonPath, {
+    sourceFormat: "NEWLINE_DELIMITED_JSON",
+    writeDisposition: "WRITE_TRUNCATE",
+  });
+  await (loadJob as any).promise?.() ?? loadJob;
+  await fs.unlink(ndjsonPath).catch(() => {});
+
+  console.log(`[JobDescriptions] Loaded ${rows.length} job descriptions to BigQuery`);
+
+  return {
+    rowsExtracted: rows.length,
+    rowsLoaded: rows.length,
+    stats,
+    message: `Job descriptions sync complete → ${projectId}.${datasetId}.${tableId} (${rows.length} rows, WRITE_TRUNCATE)`,
+  };
+}
+
 export async function runPipeline(id: PipelineId, settings: AppSettings) {
   if (id === "engineers") {
     return await runEngineersToBigQuery(settings);
@@ -759,6 +851,10 @@ export async function runPipeline(id: PipelineId, settings: AppSettings) {
 
   if (id === "customerData") {
     return await runCustomerDataToBigQuery(settings);
+  }
+
+  if (id === "jobDescriptions") {
+    return await runJobDescriptionsToBigQuery(settings);
   }
 
   return { rowsExtracted: 0, rowsLoaded: 0, message: "Coming soon" };

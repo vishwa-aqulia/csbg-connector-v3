@@ -118,7 +118,7 @@ async function fetchCustomerPage(
   pageSize = 200
 ): Promise<any[]> {
   try {
-    const body = await (commusoft as any).getJson("/api/v1/customers", {
+    const body = await (commusoft as any).getJson("/customers", {
       params: { page, maxresults: pageSize, per_page: pageSize, limit: pageSize },
     });
     if (!body) return [];
@@ -143,7 +143,7 @@ async function fetchCustomerContacts(
   customerId: number
 ): Promise<{ phones: Array<{ number: string; countryCode: string }>; emails: string[] }> {
   try {
-    const body = await (commusoft as any).getJson(`/api/v1/customers/${customerId}/contacts`, {
+    const body = await (commusoft as any).getJson(`/customers/${customerId}/contacts`, {
       params: { maxresults: 50 },
     });
     if (!body) return { phones: [], emails: [] };
@@ -210,57 +210,42 @@ export async function buildCustomerDataPreview(
 
   console.log("[CustomerData] Starting customer fetch from Commusoft...");
 
-  let page = 1;
-  const pageSize = 200;
-  let totalFetched = 0;
+  const rawCustomers = await fetchCustomerPage(commusoft, 1, 50000);
+  console.log(`[CustomerData] Received ${rawCustomers.length} customers from API`);
 
-  // ── Step 1: Paginate customers ───────────────────────────────────────────
-  outerLoop:
-  while (true) {
-    const rawCustomers = await fetchCustomerPage(commusoft, page, pageSize);
-    if (rawCustomers.length === 0) break;
+  for (const c of rawCustomers) {
+    const customerId = safeInt(c.id || c.ID || c.customerId) ?? 0;
+    if (!customerId) continue;
 
-    console.log(`[CustomerData] Page ${page}: ${rawCustomers.length} customers`);
+    const rawPhone = safeStr(c.telephonenumber || c.TelephoneNumber || c.telephone || c.phone);
+    const cc = String(c.countrycode || c.CountryCode || "44").replace(/^\+/, "");
+    const normalisedPhone = rawPhone ? normalisePhone(rawPhone, cc) : null;
 
-    // ── Step 2: Enrich each customer with contacts ─────────────────────────
-    for (const c of rawCustomers) {
-      const customerId = safeInt(c.id || c.ID || c.customerId) ?? 0;
-      if (!customerId) continue;
+    const rawEmail = safeStr(c.emailaddress || c.EmailAddress || c.email || c.Email);
 
-      const contacts = await fetchCustomerContacts(commusoft, customerId);
+    const row: CustomerDataRow = {
+      customer_id: customerId,
+      first_name: safeStr(c.name || c.firstname || c.firstName || c.FirstName),
+      last_name:  safeStr(c.surname || c.Surname || c.lastName || c.LastName),
+      address_line1: safeStr(c.addressline1 || c.addressLine1 || c.AddressLine1),
+      address_line2: safeStr(c.addressline2 || c.addressLine2 || c.AddressLine2),
+      address_line3: safeStr(c.addressline3 || c.addressLine3 || c.AddressLine3),
+      town:    safeStr(c.town    || c.Town    || c.city  || c.City),
+      county:  safeStr(c.county  || c.County),
+      postcode: safeStr(c.postcode || c.Postcode || c.PostCode),
+      phone_numbers: normalisedPhone || null,
+      primary_phone: normalisedPhone || null,
+      email:  rawEmail || null,
+      emails: rawEmail || null,
+      account_number: safeStr(
+        c.accountingsystemreference || c.accountnumber || c.accountNumber || c.AccountNumber || c.account_number
+      ),
+      extracted_at: extractedAt,
+    };
 
-      const normalisedPhones = contacts.phones.map((p) =>
-        normalisePhone(p.number, p.countryCode)
-      ).filter(Boolean);
+    rows.push(row);
 
-      const row: CustomerDataRow = {
-        customer_id: customerId,
-        first_name: safeStr(c.firstname || c.firstName || c.FirstName),
-        last_name:  safeStr(c.surname || c.Surname || c.lastName || c.LastName),
-        address_line1: safeStr(c.addressline1 || c.addressLine1 || c.AddressLine1),
-        address_line2: safeStr(c.addressline2 || c.addressLine2 || c.AddressLine2),
-        address_line3: safeStr(c.addressline3 || c.addressLine3 || c.AddressLine3),
-        town:    safeStr(c.town    || c.Town    || c.city  || c.City),
-        county:  safeStr(c.county  || c.County),
-        postcode: safeStr(c.postcode || c.Postcode || c.PostCode),
-        phone_numbers: normalisedPhones.length > 0 ? normalisedPhones.join(",") : null,
-        primary_phone: normalisedPhones[0] ?? null,
-        email:  contacts.emails[0] ?? null,
-        emails: contacts.emails.length > 0 ? contacts.emails.join(",") : null,
-        account_number: safeStr(
-          c.accountnumber || c.accountNumber || c.AccountNumber || c.account_number
-        ),
-        extracted_at: extractedAt,
-      };
-
-      rows.push(row);
-      totalFetched++;
-
-      if (rows.length >= previewLimit) break outerLoop;
-    }
-
-    if (rawCustomers.length < pageSize) break;
-    page++;
+    if (rows.length >= previewLimit) break;
   }
 
   console.log(`[CustomerData] Fetched ${rows.length} customers`);

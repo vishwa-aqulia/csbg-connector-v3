@@ -31,31 +31,15 @@ import { CommusoftClient } from "../lib/commusoftClient";
 // ─── Row shape ───────────────────────────────────────────────────────────────
 
 export interface JobDescriptionRow {
-  /** Primary key from Commusoft Settings_JobDescriptions */
   job_description_id: number;
-  /** Exact text from Commusoft (e.g. "Boiler Service") */
   commusoft_name: string;
-  /** Job duration in minutes from Commusoft */
+  commusoft_description: string;
   duration_mins: number | null;
-  /** Default quoted price from Commusoft */
   price: number | null;
-  /** Whether this job shows in the customer portal */
   appear_in_customer_login: boolean;
-  /** Whether this job shows in web booking */
   appear_in_web_booking: boolean;
-  /**
-   * JSON array of short keywords/phrases an engineer or office would use.
-   * Stored as a JSON string so BigQuery can hold the array in a single STRING
-   * column without requiring REPEATED fields (simpler schema for the matcher).
-   * Example: '["boiler service","annual service","gas service","service visit"]'
-   */
   keywords_json: string;
-  /**
-   * JSON array of full phrases a domestic customer might say on the phone.
-   * Example: '["my boiler needs a service","can I book a gas service","annual boiler check"]'
-   */
   phrases_json: string;
-  /** ISO timestamp of when this row was generated */
   enriched_at: string;
 }
 
@@ -64,6 +48,7 @@ export interface JobDescriptionRow {
 export const JOB_DESCRIPTIONS_BIGQUERY_SCHEMA = [
   { name: "job_description_id",       type: "INT64",   mode: "REQUIRED" },
   { name: "commusoft_name",           type: "STRING",  mode: "REQUIRED" },
+  { name: "commusoft_description",    type: "STRING",  mode: "NULLABLE" },
   { name: "duration_mins",            type: "INT64",   mode: "NULLABLE" },
   { name: "price",                    type: "FLOAT64", mode: "NULLABLE" },
   { name: "appear_in_customer_login", type: "BOOL",    mode: "NULLABLE" },
@@ -86,7 +71,7 @@ interface CommusoftJobDescription {
 
 // ─── OpenAI enrichment ────────────────────────────────────────────────────────
 
-async function enrichWithOpenAI(jobName: string): Promise<{
+async function enrichWithOpenAI(jobName: string, jobDescription: string): Promise<{
   keywords: string[];
   phrases: string[];
 }> {
@@ -94,9 +79,13 @@ async function enrichWithOpenAI(jobName: string): Promise<{
     apiKey: process.env.OPENAI_API_KEY,
   });
 
+  const descriptionContext = jobDescription && jobDescription !== jobName
+    ? `\nThe company's internal description for this job type is: "${jobDescription}"`
+    : "";
+
   const prompt = `You are an expert in UK domestic plumbing, heating, gas, electrical, and renewable energy services.
 
-A field service company uses the following job type in their scheduling system: "${jobName}"
+A field service company uses the following job type in their scheduling system: "${jobName}"${descriptionContext}
 
 Your task is to generate two lists:
 
@@ -107,6 +96,7 @@ Rules:
 - Generate at least 8 keywords and at least 15 customer phrases.
 - Phrases should cover a range of ways people describe the same problem (formal, informal, urgent, vague).
 - Include common UK spellings and informal terms (e.g. "boiler's playing up", "combi boiler", "radiators not working").
+- Use both the job type name and the description (if provided) to inform your output.
 - Do NOT include phrases that clearly belong to a different job type.
 - Respond ONLY with valid JSON in this exact format, no other text:
 {
@@ -220,7 +210,7 @@ export async function buildJobDescriptionsPreview(
   for (const item of previewItems) {
     console.log(`[JobDescriptions] Enriching: "${item.description}" (ID ${item.id})`);
 
-    const { keywords, phrases } = await enrichWithOpenAI(item.description);
+    const { keywords, phrases } = await enrichWithOpenAI(item.description, item.description);
 
     if (keywords.length > 0 || phrases.length > 0) {
       enrichedCount++;
@@ -231,6 +221,7 @@ export async function buildJobDescriptionsPreview(
     rows.push({
       job_description_id:       item.id,
       commusoft_name:           item.description,
+      commusoft_description:    item.description,
       duration_mins:            item.timetocomplete ?? null,
       price:                    item.price ?? null,
       appear_in_customer_login: Boolean(item.appearincustomerlogin),
@@ -275,7 +266,7 @@ export async function buildAllJobDescriptions(
   for (const item of rawItems) {
     console.log(`[JobDescriptions] Enriching: "${item.description}" (ID ${item.id})`);
 
-    const { keywords, phrases } = await enrichWithOpenAI(item.description);
+    const { keywords, phrases } = await enrichWithOpenAI(item.description, item.description);
 
     if (keywords.length > 0 || phrases.length > 0) {
       enrichedCount++;
@@ -287,6 +278,7 @@ export async function buildAllJobDescriptions(
     rows.push({
       job_description_id:       item.id,
       commusoft_name:           item.description,
+      commusoft_description:    item.description,
       duration_mins:            item.timetocomplete ?? null,
       price:                    item.price ?? null,
       appear_in_customer_login: Boolean(item.appearincustomerlogin),

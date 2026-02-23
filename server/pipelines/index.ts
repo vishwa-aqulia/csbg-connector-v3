@@ -226,7 +226,7 @@ export function getBigQuery(settings: AppSettings): BigQuery | null {
     { projectId: settings.bigquery.projectId, datasetId: settings.bigquery.datasetId },
     "Connector.getBigQuery",
   );
-  return createBigQueryClient({ projectId: BIGQUERY_PROJECT_ID });
+  return createBigQueryClient({ projectId: settings.bigquery.projectId || BIGQUERY_PROJECT_ID });
 }
 
 export interface PreviewOptions {
@@ -299,9 +299,8 @@ export async function runEngineersToBigQuery(settings: AppSettings) {
     "Pipelines.runEngineersToBigQuery",
   );
 
-  // Non-negotiable: fixed BigQuery destination
-  const datasetId = BIGQUERY_DATASET_ID;
-  const tableId = "users_shifts";
+  const datasetId = settings.bigquery.pipelines?.engineers?.datasetId || BIGQUERY_DATASET_ID;
+  const tableId = settings.bigquery.pipelines?.engineers?.tableId || "users_shifts";
 
   // Ensure dataset and table exists, then load (WRITE_TRUNCATE).
   const dataset = await ensureDataset(bq, datasetId);
@@ -404,7 +403,7 @@ export async function runEngineersToBigQuery(settings: AppSettings) {
   return {
     rowsExtracted: rows.length,
     rowsLoaded: rows.length,
-    message: `Loaded ${rows.length} engineers into ${BIGQUERY_PROJECT_ID}.${datasetId}.${tableId}`,
+    message: `Loaded ${rows.length} engineers into ${settings.bigquery.projectId || BIGQUERY_PROJECT_ID}.${datasetId}.${tableId}`,
   };
 }
 
@@ -435,11 +434,10 @@ export async function runDiaryExtractToBigQuery(settings: AppSettings) {
     "Pipelines.runDiaryExtractToBigQuery",
   );
 
-  // Non-negotiable: fixed BigQuery destination
-  const datasetId = BIGQUERY_DATASET_ID;
-  const tableId = "engineer_schedule";
+  const datasetId = settings.bigquery.pipelines?.diaryExtract?.datasetId || BIGQUERY_DATASET_ID;
+  const tableId = settings.bigquery.pipelines?.diaryExtract?.tableId || "engineer_schedule";
   const stagingTableId = `${tableId}_staging`;
-  const projectId = BIGQUERY_PROJECT_ID;
+  const projectId = settings.bigquery.projectId || BIGQUERY_PROJECT_ID;
 
   const dataset = await ensureDataset(bq, datasetId);
   const table = dataset.table(tableId);
@@ -612,10 +610,10 @@ async function runSalesDataToBigQuery(settings: AppSettings) {
     };
   }
 
-  const datasetId = BIGQUERY_DATASET_ID;
-  const tableId = 'sales_data';
+  const datasetId = settings.bigquery.pipelines?.sales?.datasetId || settings.bigquery.pipelines?.salesOpportunities?.datasetId || BIGQUERY_DATASET_ID;
+  const tableId = settings.bigquery.pipelines?.sales?.tableId || settings.bigquery.pipelines?.salesOpportunities?.tableId || 'sales_data';
 
-  const projectId = BIGQUERY_PROJECT_ID;
+  const projectId = settings.bigquery.projectId || BIGQUERY_PROJECT_ID;
   
   await ensureDataset(bq, datasetId);
 
@@ -658,7 +656,7 @@ async function runSalesDataToBigQuery(settings: AppSettings) {
     stats: preview.stats,
     missingFields: preview.missingFields,
     endpointsUsed: preview.endpointsUsed,
-    message: `Loaded ${preview.rows.length} sales opportunities into ${BIGQUERY_PROJECT_ID}.${datasetId}.${tableId}`,
+    message: `Loaded ${preview.rows.length} sales opportunities into ${projectId}.${datasetId}.${tableId}`,
   };
 }
 

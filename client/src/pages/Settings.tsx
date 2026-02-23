@@ -8,7 +8,7 @@ import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, CheckCircle, XCircle, Lock, Unlock, AlertTriangle, ArrowLeftRight } from "lucide-react";
+import { Loader2, CheckCircle, XCircle, Lock, Unlock, AlertTriangle, ArrowLeftRight, ShieldAlert } from "lucide-react";
 import {
   BIGQUERY_DATASET_ID,
   BIGQUERY_ENGINEERS_TABLE_ID,
@@ -80,6 +80,8 @@ export default function Settings() {
   const [jobDescriptionPrimaryKey, setJobDescriptionPrimaryKey] = useState<string>("1");
 
   const [bqEnabled, setBqEnabled] = useState<boolean>(false);
+  const [coreFieldsUnlocked, setCoreFieldsUnlocked] = useState(false);
+  const [showUnlockConfirm, setShowUnlockConfirm] = useState(false);
   const [bqProjectId, setBqProjectId] = useState<string>(BIGQUERY_PROJECT_ID);
   const [bqControlDatasetId, setBqControlDatasetId] = useState<string>(BIGQUERY_DATASET_ID);
   
@@ -141,17 +143,17 @@ export default function Settings() {
       setEndSkills(s.commusoft.endpoints.skills || "Settings_Skills");
 
       setBqEnabled(s.bigquery.enabled);
-      setBqProjectId(BIGQUERY_PROJECT_ID);
-      setBqControlDatasetId(BIGQUERY_DATASET_ID);
+      setBqProjectId(s.bigquery.projectId || BIGQUERY_PROJECT_ID);
+      setBqControlDatasetId(s.bigquery.datasetId || BIGQUERY_DATASET_ID);
 
-      setBqEngDataset(BIGQUERY_DATASET_ID);
-      setBqEngTable(BIGQUERY_ENGINEERS_TABLE_ID);
-      setBqDiaryDataset(BIGQUERY_DATASET_ID);
-      setBqDiaryTable(BIGQUERY_JOBS_TABLE_ID);
-      setBqPublishDataset(BIGQUERY_DATASET_ID);
-      setBqPublishTable(BIGQUERY_PUBLISH_QUEUE_TABLE_ID);
-      setBqSalesDataset(BIGQUERY_DATASET_ID);
-      setBqSalesTable(BIGQUERY_SALES_TABLE_ID);
+      setBqEngDataset(s.bigquery.pipelines?.engineers?.datasetId || BIGQUERY_DATASET_ID);
+      setBqEngTable(s.bigquery.pipelines?.engineers?.tableId || BIGQUERY_ENGINEERS_TABLE_ID);
+      setBqDiaryDataset(s.bigquery.pipelines?.diaryExtract?.datasetId || BIGQUERY_DATASET_ID);
+      setBqDiaryTable(s.bigquery.pipelines?.diaryExtract?.tableId || BIGQUERY_JOBS_TABLE_ID);
+      setBqPublishDataset(s.bigquery.pipelines?.publishQueue?.datasetId || BIGQUERY_DATASET_ID);
+      setBqPublishTable(s.bigquery.pipelines?.publishQueue?.tableId || BIGQUERY_PUBLISH_QUEUE_TABLE_ID);
+      setBqSalesDataset(s.bigquery.pipelines?.sales?.datasetId || s.bigquery.pipelines?.salesOpportunities?.datasetId || BIGQUERY_DATASET_ID);
+      setBqSalesTable(s.bigquery.pipelines?.sales?.tableId || s.bigquery.pipelines?.salesOpportunities?.tableId || BIGQUERY_SALES_TABLE_ID);
       setBqCustomerDataDataset(s.bigquery.pipelines?.customerData?.datasetId || BIGQUERY_AI_DATASET_ID);
       setBqCustomerDataTable(s.bigquery.pipelines?.customerData?.tableId || BIGQUERY_CUSTOMER_DATA_TABLE_ID);
       setBqJobDescDataset(s.bigquery.pipelines?.jobDescriptions?.datasetId || BIGQUERY_AI_DATASET_ID);
@@ -241,15 +243,15 @@ export default function Settings() {
         },
         bigquery: {
           enabled: bqEnabled,
-          projectId: BIGQUERY_PROJECT_ID,
-          datasetId: BIGQUERY_DATASET_ID,
-          controlDatasetId: BIGQUERY_DATASET_ID,
-          engineersTableId: BIGQUERY_ENGINEERS_TABLE_ID,
+          projectId: bqProjectId,
+          datasetId: bqControlDatasetId,
+          controlDatasetId: bqControlDatasetId,
+          engineersTableId: bqEngTable,
           pipelines: {
-            engineers: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_ENGINEERS_TABLE_ID },
-            diaryExtract: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_JOBS_TABLE_ID },
-            publishQueue: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_PUBLISH_QUEUE_TABLE_ID },
-            sales: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_SALES_TABLE_ID },
+            engineers: { datasetId: bqEngDataset, tableId: bqEngTable },
+            diaryExtract: { datasetId: bqDiaryDataset, tableId: bqDiaryTable },
+            publishQueue: { datasetId: bqPublishDataset, tableId: bqPublishTable },
+            sales: { datasetId: bqSalesDataset, tableId: bqSalesTable },
             customerData: { datasetId: bqCustomerDataDataset, tableId: bqCustomerDataTable },
             jobDescriptions: { datasetId: bqJobDescDataset, tableId: bqJobDescTable },
             customerTypes: { datasetId: bqCustTypesDataset, tableId: bqCustTypesTable },
@@ -507,16 +509,81 @@ export default function Settings() {
           </div>
 
           <div className="space-y-2">
-            <Label>Project ID</Label>
+            <div className="flex items-center justify-between">
+              <Label>Project ID</Label>
+              {!coreFieldsUnlocked && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowUnlockConfirm(true)}
+                  className="gap-1 text-xs"
+                  data-testid="button-unlock-core-fields"
+                >
+                  <Lock className="h-3 w-3" />
+                  Unlock Editing
+                </Button>
+              )}
+              {coreFieldsUnlocked && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCoreFieldsUnlocked(false)}
+                  className="gap-1 text-xs text-amber-600"
+                  data-testid="button-lock-core-fields"
+                >
+                  <Unlock className="h-3 w-3" />
+                  Lock Fields
+                </Button>
+              )}
+            </div>
             <Input 
-              value={bqProjectId} 
+              value={bqProjectId}
+              onChange={(e) => setBqProjectId(e.target.value)}
               placeholder={BIGQUERY_PROJECT_ID}
-              disabled
+              disabled={!coreFieldsUnlocked}
               className="font-mono"
               data-testid="input-bq-project"
             />
-            <div className="text-xs text-muted-foreground">Fixed global config (non-negotiable)</div>
+            {!coreFieldsUnlocked && (
+              <div className="text-xs text-muted-foreground">These core fields are locked to prevent accidental changes. Click "Unlock Editing" above to modify.</div>
+            )}
+            {coreFieldsUnlocked && (
+              <Alert variant="destructive" className="mt-2 py-2">
+                <ShieldAlert className="h-4 w-4" />
+                <AlertDescription className="text-xs">
+                  Core fields are unlocked. Changing these values will redirect pipeline output. Make sure you know what you're doing.
+                </AlertDescription>
+              </Alert>
+            )}
           </div>
+
+          {showUnlockConfirm && (
+            <Alert variant="destructive" className="border-amber-500 bg-amber-50 dark:bg-amber-950">
+              <AlertTriangle className="h-4 w-4 text-amber-600" />
+              <AlertTitle className="text-amber-800 dark:text-amber-200">Are you sure?</AlertTitle>
+              <AlertDescription className="text-amber-700 dark:text-amber-300">
+                <p className="mb-3">Changing the Project ID, dataset names, or table names for the core pipelines will redirect where data is read from and written to in BigQuery. Only do this if you are intentionally reconfiguring your environment.</p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => { setCoreFieldsUnlocked(true); setShowUnlockConfirm(false); }}
+                    data-testid="button-confirm-unlock"
+                  >
+                    Yes, unlock fields
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowUnlockConfirm(false)}
+                    data-testid="button-cancel-unlock"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          )}
 
           <Separator className="my-4" />
           <div className="font-medium mb-2">Engineers Pipeline</div>
@@ -524,9 +591,10 @@ export default function Settings() {
             <div className="space-y-2">
               <Label>Dataset</Label>
               <Input 
-                value={bqEngDataset} 
+                value={bqEngDataset}
+                onChange={(e) => setBqEngDataset(e.target.value)}
                 placeholder={BIGQUERY_DATASET_ID}
-                disabled
+                disabled={!coreFieldsUnlocked}
                 className="font-mono"
                 data-testid="input-bq-eng-dataset"
               />
@@ -534,9 +602,10 @@ export default function Settings() {
             <div className="space-y-2">
               <Label>Table</Label>
               <Input 
-                value={bqEngTable} 
+                value={bqEngTable}
+                onChange={(e) => setBqEngTable(e.target.value)}
                 placeholder={BIGQUERY_ENGINEERS_TABLE_ID}
-                disabled
+                disabled={!coreFieldsUnlocked}
                 className="font-mono"
                 data-testid="input-bq-eng-table"
               />
@@ -549,9 +618,10 @@ export default function Settings() {
             <div className="space-y-2">
               <Label>Dataset</Label>
               <Input 
-                value={bqDiaryDataset} 
+                value={bqDiaryDataset}
+                onChange={(e) => setBqDiaryDataset(e.target.value)}
                 placeholder={BIGQUERY_DATASET_ID}
-                disabled
+                disabled={!coreFieldsUnlocked}
                 className="font-mono"
                 data-testid="input-bq-diary-dataset"
               />
@@ -559,9 +629,10 @@ export default function Settings() {
             <div className="space-y-2">
               <Label>Table</Label>
               <Input 
-                value={bqDiaryTable} 
+                value={bqDiaryTable}
+                onChange={(e) => setBqDiaryTable(e.target.value)}
                 placeholder={BIGQUERY_JOBS_TABLE_ID}
-                disabled
+                disabled={!coreFieldsUnlocked}
                 className="font-mono"
                 data-testid="input-bq-diary-table"
               />
@@ -575,8 +646,9 @@ export default function Settings() {
               <Label>Dataset</Label>
               <Input
                 value={bqPublishDataset}
+                onChange={(e) => setBqPublishDataset(e.target.value)}
                 placeholder={BIGQUERY_DATASET_ID}
-                disabled
+                disabled={!coreFieldsUnlocked}
                 className="font-mono"
                 data-testid="input-bq-publish-dataset"
               />
@@ -585,8 +657,9 @@ export default function Settings() {
               <Label>Table</Label>
               <Input
                 value={bqPublishTable}
+                onChange={(e) => setBqPublishTable(e.target.value)}
                 placeholder={BIGQUERY_PUBLISH_QUEUE_TABLE_ID}
-                disabled
+                disabled={!coreFieldsUnlocked}
                 className="font-mono"
                 data-testid="input-bq-publish-table"
               />
@@ -599,9 +672,10 @@ export default function Settings() {
             <div className="space-y-2">
               <Label>Dataset</Label>
               <Input 
-                value={bqSalesDataset} 
+                value={bqSalesDataset}
+                onChange={(e) => setBqSalesDataset(e.target.value)}
                 placeholder={BIGQUERY_DATASET_ID}
-                disabled
+                disabled={!coreFieldsUnlocked}
                 className="font-mono"
                 data-testid="input-bq-sales-dataset"
               />
@@ -609,9 +683,10 @@ export default function Settings() {
             <div className="space-y-2">
               <Label>Table</Label>
               <Input 
-                value={bqSalesTable} 
+                value={bqSalesTable}
+                onChange={(e) => setBqSalesTable(e.target.value)}
                 placeholder={BIGQUERY_SALES_TABLE_ID}
-                disabled
+                disabled={!coreFieldsUnlocked}
                 className="font-mono"
                 data-testid="input-bq-sales-table"
               />

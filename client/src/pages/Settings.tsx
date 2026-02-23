@@ -79,7 +79,6 @@ export default function Settings() {
 
   const [bqEnabled, setBqEnabled] = useState<boolean>(false);
   const [bqProjectId, setBqProjectId] = useState<string>(BIGQUERY_PROJECT_ID);
-  const [bqDatasetId, setBqDatasetId] = useState<string>(BIGQUERY_DATASET_ID);
   const [bqControlDatasetId, setBqControlDatasetId] = useState<string>(BIGQUERY_DATASET_ID);
   
   const [bqEngDataset, setBqEngDataset] = useState<string>(BIGQUERY_DATASET_ID);
@@ -90,6 +89,10 @@ export default function Settings() {
   const [bqPublishTable, setBqPublishTable] = useState<string>(BIGQUERY_PUBLISH_QUEUE_TABLE_ID);
   const [bqSalesDataset, setBqSalesDataset] = useState<string>(BIGQUERY_DATASET_ID);
   const [bqSalesTable, setBqSalesTable] = useState<string>(BIGQUERY_SALES_TABLE_ID);
+  const [bqCustomerDataDataset, setBqCustomerDataDataset] = useState<string>(BIGQUERY_AI_DATASET_ID);
+  const [bqCustomerDataTable, setBqCustomerDataTable] = useState<string>(BIGQUERY_CUSTOMER_DATA_TABLE_ID);
+  const [bqJobDescDataset, setBqJobDescDataset] = useState<string>(BIGQUERY_AI_DATASET_ID);
+  const [bqJobDescTable, setBqJobDescTable] = useState<string>(BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID);
 
   const [endUsers, setEndUsers] = useState<string>("Users");
   const [endEngineerShifts, setEndEngineerShifts] = useState<string>("Settings_EngineerShifts");
@@ -134,9 +137,7 @@ export default function Settings() {
       setEndSkills(s.commusoft.endpoints.skills || "Settings_Skills");
 
       setBqEnabled(s.bigquery.enabled);
-      // BigQuery global config is non-negotiable; always use fixed values.
       setBqProjectId(BIGQUERY_PROJECT_ID);
-      setBqDatasetId(BIGQUERY_DATASET_ID);
       setBqControlDatasetId(BIGQUERY_DATASET_ID);
 
       setBqEngDataset(BIGQUERY_DATASET_ID);
@@ -147,6 +148,10 @@ export default function Settings() {
       setBqPublishTable(BIGQUERY_PUBLISH_QUEUE_TABLE_ID);
       setBqSalesDataset(BIGQUERY_DATASET_ID);
       setBqSalesTable(BIGQUERY_SALES_TABLE_ID);
+      setBqCustomerDataDataset(s.bigquery.pipelines?.customerData?.datasetId || BIGQUERY_AI_DATASET_ID);
+      setBqCustomerDataTable(s.bigquery.pipelines?.customerData?.tableId || BIGQUERY_CUSTOMER_DATA_TABLE_ID);
+      setBqJobDescDataset(s.bigquery.pipelines?.jobDescriptions?.datasetId || BIGQUERY_AI_DATASET_ID);
+      setBqJobDescTable(s.bigquery.pipelines?.jobDescriptions?.tableId || BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID);
 
       setHasToken(Boolean(data.secrets?.hasCommusoftAuth ?? data.secrets?.hasCommusoftToken));
       setHasLegacyToken(Boolean(data.secrets?.hasCommusoftToken));
@@ -239,8 +244,8 @@ export default function Settings() {
             diaryExtract: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_JOBS_TABLE_ID },
             publishQueue: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_PUBLISH_QUEUE_TABLE_ID },
             sales: { datasetId: BIGQUERY_DATASET_ID, tableId: BIGQUERY_SALES_TABLE_ID },
-            customerData: { datasetId: BIGQUERY_AI_DATASET_ID, tableId: BIGQUERY_CUSTOMER_DATA_TABLE_ID },
-            jobDescriptions: { datasetId: BIGQUERY_AI_DATASET_ID, tableId: BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID },
+            customerData: { datasetId: bqCustomerDataDataset, tableId: bqCustomerDataTable },
+            jobDescriptions: { datasetId: bqJobDescDataset, tableId: bqJobDescTable },
           },
         },
       };
@@ -506,18 +511,6 @@ export default function Settings() {
             <div className="text-xs text-muted-foreground">Fixed global config (non-negotiable)</div>
           </div>
 
-          <div className="space-y-2">
-            <Label>Dataset ID</Label>
-            <Input
-              value={bqDatasetId}
-              placeholder={BIGQUERY_DATASET_ID}
-              disabled
-              className="font-mono"
-              data-testid="input-bq-dataset"
-            />
-            <div className="text-xs text-muted-foreground">Fixed global config (exact casing)</div>
-          </div>
-
           <Separator className="my-4" />
           <div className="font-medium mb-2">Engineers Pipeline</div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -614,6 +607,56 @@ export default function Settings() {
                 disabled
                 className="font-mono"
                 data-testid="input-bq-sales-table"
+              />
+            </div>
+          </div>
+
+          <Separator className="my-4" />
+          <div className="font-medium mb-2">Customer Data (AI Integration)</div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Dataset</Label>
+              <Input 
+                value={bqCustomerDataDataset} 
+                onChange={(e) => setBqCustomerDataDataset(e.target.value)}
+                placeholder={BIGQUERY_AI_DATASET_ID}
+                className="font-mono"
+                data-testid="input-bq-customer-dataset"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Table</Label>
+              <Input 
+                value={bqCustomerDataTable} 
+                onChange={(e) => setBqCustomerDataTable(e.target.value)}
+                placeholder={BIGQUERY_CUSTOMER_DATA_TABLE_ID}
+                className="font-mono"
+                data-testid="input-bq-customer-table"
+              />
+            </div>
+          </div>
+
+          <Separator className="my-4" />
+          <div className="font-medium mb-2">Job Descriptions (AI Integration)</div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Dataset</Label>
+              <Input 
+                value={bqJobDescDataset} 
+                onChange={(e) => setBqJobDescDataset(e.target.value)}
+                placeholder={BIGQUERY_AI_DATASET_ID}
+                className="font-mono"
+                data-testid="input-bq-jobdesc-dataset"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Table</Label>
+              <Input 
+                value={bqJobDescTable} 
+                onChange={(e) => setBqJobDescTable(e.target.value)}
+                placeholder={BIGQUERY_JOB_DESCRIPTIONS_TABLE_ID}
+                className="font-mono"
+                data-testid="input-bq-jobdesc-table"
               />
             </div>
           </div>

@@ -7,10 +7,18 @@ import { buildEngineersPreview } from "./engineers";
 import { buildDiaryExtractPreview } from "./diaryExtract";
 import { buildSalesDataPreview, SALES_DATA_BIGQUERY_SCHEMA, type SalesDataRow } from "./salesOpportunities";
 import { previewPublishQueue, runPublishQueuePipeline } from "./publishQueue";
+import {
+  buildCustomerDataPreview,
+  CUSTOMER_DATA_BIGQUERY_SCHEMA,
+  type CustomerDataRow,
+} from "./customerData";
 import fs from "fs/promises";
 import path from "path";
 
-export type PipelineId = "engineers" | "diaryExtract" | "publishQueue" | "salesOpportunities";
+export type PipelineId = "engineers" | "diaryExtract" | "publishQueue" | "salesOpportunities" | "customerData";
+
+const CUSTOMER_DATA_DATASET_ID = "ai_intergration_data";
+const CUSTOMER_DATA_TABLE_ID   = "customer_data";
 
 export interface PipelineMeta {
   id: PipelineId;
@@ -46,6 +54,13 @@ export const PIPELINES: PipelineMeta[] = [
     id: "salesOpportunities",
     name: "Sales Opportunities",
     description: "Sales opportunities with customer data, pipeline stages, diary events, and activity tracking to BigQuery.",
+    direction: "one_way",
+    status: "ready",
+  },
+  {
+    id: "customerData",
+    name: "Customer Data (AI Integration)",
+    description: "Customer names, addresses, postcodes, emails and phone numbers → ai_intergration_data.customer_data. Powers the AI receptionist caller-ID lookup.",
     direction: "one_way",
     status: "ready",
   },
@@ -212,6 +227,10 @@ export async function previewPipeline(id: PipelineId, settings: AppSettings, opt
 
   if (id === "salesOpportunities") {
     return await buildSalesDataPreview(commusoft, settings);
+  }
+
+  if (id === "customerData") {
+    return await buildCustomerDataPreview(settings, commusoft, previewLimit ?? 50);
   }
   
   return {
@@ -603,6 +622,121 @@ async function runSalesDataToBigQuery(settings: AppSettings) {
   };
 }
 
+async function runCustomerDataToBigQuery(settings: AppSettings) {
+  const commusoft = getCommusoftClient(settings);
+
+  console.log("[CustomerData] Starting full sync to BigQuery...");
+
+  const preview = await buildCustomerDataPreview(
+    settings,
+    commusoft,
+    Number.MAX_SAFE_INTEGER
+  );
+  const rows = preview.rows;
+
+  const bq = getBigQuery(settings);
+  if (!bq) {
+    return {
+      rowsExtracted: rows.length,
+      rowsLoaded: 0,
+      message: "BigQuery not enabled – extracted successfully but did not load.",
+    };
+  }
+
+  const datasetId = CUSTOMER_DATA_DATASET_ID;
+  const tableId   = CUSTOMER_DATA_TABLE_ID;
+  const projectId = BIGQUERY_PROJECT_ID;
+
+  const dataset = await ensureDataset(bq, datasetId);
+  const table   = dataset.table(tableId);
+  const stagingTableId = `${tableId}_staging`;
+  const stagingTable   = dataset.table(stagingTableId);
+
+  const [exists] = await table.exists();
+  if (!exists) {
+    console.log(`[CustomerData] Creating table ${datasetId}.${tableId}`);
+    await dataset.createTable(tableId, { schema: CUSTOMER_DATA_BIGQUERY_SCHEMA });
+  } else {
+    const [meta] = await table.getMetadata();
+    const existingFields: Array<{ name: string }> = (meta as any)?.schema?.fields || [];
+    const existingByName = new Set(existingFields.map((f) => f.name));
+    const missingFields = CUSTOMER_DATA_BIGQUERY_SCHEMA.filter((f) => !existingByName.has(f.name));
+    if (missingFields.length > 0) {
+      console.log(`[CustomerData] Adding ${missingFields.length} new field(s) to schema`);
+      await table.setMetadata({ schema: { fields: [...existingFields, ...missingFields] } });
+    }
+  }
+
+  if (rows.length === 0) {
+    return {
+      rowsExtracted: 0,
+      rowsLoaded: 0,
+      stats: preview.stats,
+      message: "No customer records found in Commusoft.",
+    };
+  }
+
+  const [stagingExists] = await stagingTable.exists();
+  if (stagingExists) await stagingTable.delete();
+  await dataset.createTable(stagingTableId, { schema: CUSTOMER_DATA_BIGQUERY_SCHEMA });
+
+  const tmpDir = process.env.TMPDIR || "/tmp";
+  const ndjsonPath = path.join(tmpDir, `customer_data_${Date.now()}.ndjson`);
+  const cleanRows = rows.map((r: CustomerDataRow) => ({
+    ...r,
+    extracted_at: r.extracted_at ? new Date(r.extracted_at).toISOString() : new Date().toISOString(),
+  }));
+  await fs.writeFile(ndjsonPath, cleanRows.map((r) => JSON.stringify(r)).join("\n"), "utf-8");
+
+  console.log(`[CustomerData] Loading ${rows.length} rows into staging table`);
+  const [loadJob] = await stagingTable.load(ndjsonPath, {
+    sourceFormat: "NEWLINE_DELIMITED_JSON",
+    writeDisposition: "WRITE_TRUNCATE",
+  });
+  await (loadJob as any).promise?.() ?? loadJob;
+  await fs.unlink(ndjsonPath).catch(() => {});
+
+  const updateColumns = CUSTOMER_DATA_BIGQUERY_SCHEMA.filter((s) => s.name !== "customer_id").map((s) => s.name);
+  const updateSet     = updateColumns.map((col) => `T.${col} = S.${col}`).join(", ");
+  const allColumns    = CUSTOMER_DATA_BIGQUERY_SCHEMA.map((s) => s.name).join(", ");
+  const allValues     = CUSTOMER_DATA_BIGQUERY_SCHEMA.map((s) => `S.${s.name}`).join(", ");
+
+  const mergeQuery = `
+    MERGE \`${projectId}.${datasetId}.${tableId}\` T
+    USING \`${projectId}.${datasetId}.${stagingTableId}\` S
+    ON T.customer_id = S.customer_id
+    WHEN MATCHED THEN
+      UPDATE SET ${updateSet}
+    WHEN NOT MATCHED BY TARGET THEN
+      INSERT (${allColumns}) VALUES (${allValues})
+    WHEN NOT MATCHED BY SOURCE THEN
+      DELETE
+  `;
+
+  console.log("[CustomerData] Executing MERGE for delta sync...");
+  const [mergeJob] = await bq.createQueryJob({ query: mergeQuery });
+  await mergeJob.getQueryResults();
+
+  const [jobMeta] = await mergeJob.getMetadata();
+  const dml = (jobMeta as any)?.statistics?.query?.dmlStats || {};
+  const inserted = parseInt(dml.insertedRowCount || "0", 10);
+  const updated  = parseInt(dml.updatedRowCount  || "0", 10);
+  const deleted  = parseInt(dml.deletedRowCount  || "0", 10);
+
+  await stagingTable.delete().catch(() => {});
+  console.log(`[CustomerData] MERGE complete: inserted=${inserted}, updated=${updated}, deleted=${deleted}`);
+
+  return {
+    rowsExtracted: rows.length,
+    rowsLoaded: inserted + updated,
+    insertedCount: inserted,
+    updatedCount:  updated,
+    deletedCount:  deleted,
+    stats: preview.stats,
+    message: `Customer data sync complete → ${projectId}.${datasetId}.${tableId} (inserted=${inserted}, updated=${updated}, deleted=${deleted})`,
+  };
+}
+
 export async function runPipeline(id: PipelineId, settings: AppSettings) {
   if (id === "engineers") {
     return await runEngineersToBigQuery(settings);
@@ -622,5 +756,10 @@ export async function runPipeline(id: PipelineId, settings: AppSettings) {
   if (id === "salesOpportunities") {
     return await runSalesDataToBigQuery(settings);
   }
+
+  if (id === "customerData") {
+    return await runCustomerDataToBigQuery(settings);
+  }
+
   return { rowsExtracted: 0, rowsLoaded: 0, message: "Coming soon" };
 }

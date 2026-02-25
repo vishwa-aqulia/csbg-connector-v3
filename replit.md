@@ -28,13 +28,13 @@ The application is a full-stack TypeScript project featuring a React frontend an
 
 ### Data Storage
 - **PostgreSQL**: Stores user authentication, cached Commusoft data (users, shifts, skills, diaries), and sync logs.
-- **File-based Storage (`.data/`)**: Used for application configuration and pipeline scheduling states as a fallback.
+- **File-based Storage (`.data/`)**: Used for application configuration, pipeline scheduling states, and as the landing zone for CSV files (written here before each Engineers pipeline run when Google Drive sync is enabled).
 - **Google BigQuery**: Primary destination for extracted Commusoft data, pipeline schedules, and run logs.
 
 ### Data Pipelines
 The application includes several data pipelines operating in an API-first mode, with documented workarounds for API limitations.
 
-- **Engineers Pipeline**: Extracts active engineers' profiles, shifts, and skills. It uses API data for skills and engineer details, with manual mappings or CSV fallbacks for shift schedules. Coordinates are optionally geocoded via postcodes.io.
+- **Engineers Pipeline**: Extracts active engineers' profiles, shifts, and skills. It uses API data for skills and engineer details, with manual mappings or CSV fallbacks for shift schedules. Coordinates are optionally geocoded via postcodes.io. If Google Drive sync is enabled (`googleDrive.enabled=true`, secret `GOOGLE_DRIVE_CREDENTIALS_JSON` set), the 4 reference CSV files are downloaded from the configured Drive folder into `.data/` at the start of each run before local files are read.
 - **Diary Extract Pipeline**: Fetches future diary events, enriches them with job details, and performs delta syncs to BigQuery. It leverages API data for job parts and employs a multi-step logic for resolving job skills due to API limitations, including CSV-based lookups. The schema includes comprehensive details on diary events, engineers, customers, jobs, and detailed part information.
 - **Sales Opportunities Pipeline**: Extracts sales and job data from Commusoft API and syncs to BigQuery using a full refresh strategy. It aggregates data from various sales-related endpoints to provide a detailed profit breakdown schema.
 - **Customer Data Pipeline**: Extracts all customer records (names, addresses, postcodes, phone numbers in E.164 format, emails) from Commusoft API and syncs to `ai_intergration_data.customer_data` in BigQuery using MERGE (upsert + delete). Powers the AI receptionist caller-ID lookup.

@@ -1772,6 +1772,11 @@ export async function registerRoutes(
       hasCommusoftToken ||
       (hasCommusoftApiToken && hasCommusoftUserToken) ||
       (hasCommusoftApiToken && hasCommusoftPassword);
+
+    const { hasGoogleDriveCredentials, getGoogleDriveServiceAccountEmail } = await import("./lib/googleDriveClient");
+    const googleDriveCredentials = hasGoogleDriveCredentials();
+    const googleDriveServiceAccountEmail = googleDriveCredentials ? getGoogleDriveServiceAccountEmail() : null;
+
     res.json({
       settings,
       secrets: {
@@ -1786,8 +1791,26 @@ export async function registerRoutes(
             process.env.GOOGLE_SERVICE_ACCOUNT_JSON,
         ),
         hasDatabaseUrl: Boolean(process.env.DATABASE_URL),
+        hasGoogleDriveCredentials: googleDriveCredentials,
+        googleDriveServiceAccountEmail,
       },
     });
+  });
+
+  app.post("/api/google-drive/test", async (req, res) => {
+    try {
+      const settings = await loadSettings();
+      const folderId = req.body?.folderId || settings.googleDrive?.folderId || "";
+      if (!folderId) {
+        res.status(400).json({ success: false, error: "No folder ID provided." });
+        return;
+      }
+      const { testDriveConnection } = await import("./lib/googleDriveClient");
+      const result = await testDriveConnection(folderId);
+      res.json(result);
+    } catch (err: any) {
+      res.json({ success: false, filesFound: [], error: err?.message || String(err) });
+    }
   });
 
   app.put("/api/settings", async (req, res) => {

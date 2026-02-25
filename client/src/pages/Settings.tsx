@@ -8,7 +8,7 @@ import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, CheckCircle, XCircle, Lock, Unlock, AlertTriangle, ArrowLeftRight, ShieldAlert } from "lucide-react";
+import { Loader2, CheckCircle, XCircle, Lock, Unlock, AlertTriangle, ArrowLeftRight, ShieldAlert, FolderOpen } from "lucide-react";
 import {
   BIGQUERY_DATASET_ID,
   BIGQUERY_ENGINEERS_TABLE_ID,
@@ -121,6 +121,14 @@ export default function Settings() {
   const [isPreviewingTwoWay, setIsPreviewingTwoWay] = useState(false);
   const [twoWayPreviewResult, setTwoWayPreviewResult] = useState<any>(null);
 
+  const [driveEnabled, setDriveEnabled] = useState(false);
+  const [driveFolderId, setDriveFolderId] = useState("");
+  const [hasGoogleDriveCreds, setHasGoogleDriveCreds] = useState(false);
+  const [googleDriveServiceEmail, setGoogleDriveServiceEmail] = useState<string | null>(null);
+  const [isSavingDrive, setIsSavingDrive] = useState(false);
+  const [isTestingDrive, setIsTestingDrive] = useState(false);
+  const [driveTestResult, setDriveTestResult] = useState<{ success: boolean; folderName?: string; filesFound?: string[]; error?: string } | null>(null);
+
   useEffect(() => {
     loadSettings();
   }, []);
@@ -172,6 +180,12 @@ export default function Settings() {
       setTwoWaySafetyLock(s.twoWaySync?.safetyLock ?? true);
       setTwoWayDiaryEnabled(s.twoWaySync?.diaryEvents?.enabled || false);
       setTwoWaySyncTimes(s.twoWaySync?.diaryEvents?.syncBackTimes || false);
+
+      const gd = (s as any).googleDrive;
+      setDriveEnabled(gd?.enabled || false);
+      setDriveFolderId(gd?.folderId || "");
+      setHasGoogleDriveCreds(data.secrets?.hasGoogleDriveCredentials || false);
+      setGoogleDriveServiceEmail(data.secrets?.googleDriveServiceAccountEmail || null);
     } catch (e) {
       console.error("Failed to load settings:", e);
       toast({ title: "Error", description: "Failed to load settings", variant: "destructive" });
@@ -206,6 +220,42 @@ export default function Settings() {
       toast({ title: "Error", description: "Failed to save two-way sync settings", variant: "destructive" });
     } finally {
       setIsSavingTwoWay(false);
+    }
+  };
+
+  const handleSaveDrive = async () => {
+    setIsSavingDrive(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ googleDrive: { enabled: driveEnabled, folderId: driveFolderId.trim() } }),
+      });
+      if (!res.ok) throw new Error("Failed to save");
+      toast({ title: "Saved", description: "Google Drive settings saved." });
+      setDriveTestResult(null);
+    } catch {
+      toast({ title: "Error", description: "Failed to save Google Drive settings", variant: "destructive" });
+    } finally {
+      setIsSavingDrive(false);
+    }
+  };
+
+  const handleTestDrive = async () => {
+    setIsTestingDrive(true);
+    setDriveTestResult(null);
+    try {
+      const res = await fetch("/api/google-drive/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderId: driveFolderId.trim() }),
+      });
+      const data = await res.json();
+      setDriveTestResult(data);
+    } catch (e: any) {
+      setDriveTestResult({ success: false, error: e?.message || "Test failed" });
+    } finally {
+      setIsTestingDrive(false);
     }
   };
 
@@ -766,6 +816,114 @@ export default function Settings() {
                 data-testid="input-bq-custtypes-table"
               />
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <FolderOpen className="h-5 w-5 text-blue-600" />
+            <CardTitle>Google Drive CSV Source</CardTitle>
+          </div>
+          <CardDescription>
+            Automatically pull the 4 reference CSV files from a Google Drive folder before each Engineers pipeline run, instead of relying on locally stored files.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Alert>
+            <AlertTitle>Service Account Required</AlertTitle>
+            <AlertDescription className="space-y-2">
+              <p>Add a Google service account JSON key as the secret <code className="font-mono bg-muted px-1 rounded">GOOGLE_DRIVE_CREDENTIALS_JSON</code>, then share your Drive folder with the service account's email address (Viewer access is enough).</p>
+              {hasGoogleDriveCreds ? (
+                <p className="flex items-center gap-1 text-green-700 dark:text-green-400">
+                  <CheckCircle className="h-4 w-4" />
+                  Credentials found
+                  {googleDriveServiceEmail && (
+                    <span className="font-mono text-xs ml-1">— share your folder with: <strong>{googleDriveServiceEmail}</strong></span>
+                  )}
+                </p>
+              ) : (
+                <p className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                  <AlertTriangle className="h-4 w-4" />
+                  <code className="font-mono text-xs">GOOGLE_DRIVE_CREDENTIALS_JSON</code> secret not set — Drive sync will be skipped even if enabled.
+                </p>
+              )}
+            </AlertDescription>
+          </Alert>
+
+          <div className="flex items-center justify-between rounded-lg border p-3">
+            <div>
+              <div className="font-medium">Enable Google Drive Sync</div>
+              <div className="text-sm text-muted-foreground">
+                Download CSVs from Drive before each Engineers pipeline run
+              </div>
+            </div>
+            <Switch
+              checked={driveEnabled}
+              onCheckedChange={setDriveEnabled}
+              disabled={!hasGoogleDriveCreds}
+              data-testid="switch-drive-enabled"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="drive-folder-id">Google Drive Folder ID or URL</Label>
+            <Input
+              id="drive-folder-id"
+              placeholder="e.g. 1A2B3C4D5E6F7G8H or paste full folder URL"
+              value={driveFolderId}
+              onChange={(e) => {
+                let val = e.target.value.trim();
+                const match = val.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+                if (match) val = match[1];
+                setDriveFolderId(val);
+                setDriveTestResult(null);
+              }}
+              data-testid="input-drive-folder-id"
+            />
+            <p className="text-xs text-muted-foreground">
+              Open the folder in Google Drive, copy the URL, and paste it here — the ID will be extracted automatically.
+            </p>
+          </div>
+
+          {driveTestResult && (
+            <div className={`rounded-lg border p-4 text-sm space-y-1 ${driveTestResult.success ? "bg-green-50 border-green-200 dark:bg-green-950 dark:border-green-800" : "bg-red-50 border-red-200 dark:bg-red-950 dark:border-red-800"}`}>
+              {driveTestResult.success ? (
+                <>
+                  <p className="flex items-center gap-1 font-medium text-green-800 dark:text-green-200">
+                    <CheckCircle className="h-4 w-4" /> Connected to: <strong>{driveTestResult.folderName}</strong>
+                  </p>
+                  {driveTestResult.filesFound && driveTestResult.filesFound.length > 0 ? (
+                    <p className="text-green-700 dark:text-green-300">CSV files found: {driveTestResult.filesFound.join(", ")}</p>
+                  ) : (
+                    <p className="text-amber-700 dark:text-amber-300">Folder accessible but no matching CSV files found yet.</p>
+                  )}
+                </>
+              ) : (
+                <p className="flex items-center gap-1 font-medium text-red-800 dark:text-red-200">
+                  <XCircle className="h-4 w-4" /> {driveTestResult.error}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={handleTestDrive}
+              disabled={isTestingDrive || !driveFolderId.trim() || !hasGoogleDriveCreds}
+              data-testid="button-test-drive"
+            >
+              {isTestingDrive ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Testing...</> : "Test Connection"}
+            </Button>
+            <Button
+              onClick={handleSaveDrive}
+              disabled={isSavingDrive}
+              data-testid="button-save-drive"
+            >
+              {isSavingDrive ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Saving...</> : "Save Drive Settings"}
+            </Button>
           </div>
         </CardContent>
       </Card>

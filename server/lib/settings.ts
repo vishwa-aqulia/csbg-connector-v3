@@ -63,6 +63,11 @@ export interface PipelinesSettings {
   customerTypes: PipelineScheduleSettings;
 }
 
+export interface GoogleDriveSettings {
+  enabled: boolean;
+  folderId: string;
+}
+
 export interface TwoWaySyncSettings {
   enabled: boolean;
   safetyLock: boolean;
@@ -78,6 +83,7 @@ export interface AppSettings {
   bigquery: BigQuerySettings;
   pipelines: PipelinesSettings;
   twoWaySync?: TwoWaySyncSettings;
+  googleDrive?: GoogleDriveSettings;
   previewLimit: number;
 }
 
@@ -153,6 +159,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
       syncBackTimes: false,
       syncBackEngineer: false,
     },
+  },
+  googleDrive: {
+    enabled: false,
+    folderId: "",
   },
   previewLimit: 50,
 };

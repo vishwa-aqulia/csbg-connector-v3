@@ -1,5 +1,6 @@
 import type { AppSettings } from "../lib/settings";
 import { CommusoftClient } from "../lib/commusoftClient";
+import { syncCsvFilesFromDrive } from "../lib/googleDriveClient";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -669,6 +670,34 @@ export async function buildEngineersPreview(
 ): Promise<EngineersPreview> {
   const endpoints = settings.commusoft.endpoints;
   const warnings: string[] = [];
+
+  // ========== GOOGLE DRIVE CSV SYNC ==========
+  const drive = settings.googleDrive;
+  if (drive?.enabled && drive?.folderId) {
+    console.log(`[Engineers] Google Drive sync enabled — fetching CSVs from folder: ${drive.folderId}`);
+    try {
+      const result = await syncCsvFilesFromDrive(drive.folderId);
+      if (result.synced.length > 0) {
+        console.log(`[Engineers] Drive sync: downloaded ${result.synced.join(", ")}`);
+      }
+      if (result.missing.length > 0) {
+        const msg = `Drive sync: files not found in folder: ${result.missing.join(", ")} — using local copies if available`;
+        console.warn(`[Engineers] ${msg}`);
+        warnings.push(`DRIVE_MISSING: ${result.missing.join(", ")}`);
+      }
+      if (result.errors.length > 0) {
+        const msg = `Drive sync errors: ${result.errors.join("; ")}`;
+        console.error(`[Engineers] ${msg}`);
+        warnings.push(`DRIVE_ERROR: ${msg.slice(0, 200)}`);
+      }
+    } catch (err: any) {
+      const msg = err?.message || String(err);
+      console.error(`[Engineers] Drive sync failed: ${msg}`);
+      warnings.push(`DRIVE_SYNC_FAILED: ${msg.slice(0, 200)}`);
+    }
+  } else {
+    console.log(`[Engineers] Google Drive sync disabled — using local .data/ CSV files`);
+  }
 
   console.log(`[Engineers] API-ONLY MODE - Fetching users from: ${endpoints.users}`);
   const users = await commusoft.listAll(endpoints.users);

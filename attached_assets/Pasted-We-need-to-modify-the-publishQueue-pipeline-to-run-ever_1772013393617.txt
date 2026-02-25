@@ -1,0 +1,62 @@
+We need to modify the publishQueue pipeline to run every 5 minutes instead of 30 minutes, in a production-safe way.
+
+Perform the following modifications carefully and confirm each step:
+
+1. UPDATE CRON DEFAULT
+- Locate the publishQueue pipeline definition inside server/pipelines/index.ts.
+- Change its default cron expression from */30 * * * * (or 0,30 format) to:
+  */5 * * * *
+- Ensure no other pipeline cron expressions are modified (engineers, diaryExtract, etc must remain unchanged).
+
+2. VALIDATION UPDATE
+- In server/routes.ts, locate the validation block that enforces 30-minute boundaries for publishQueue.
+- Modify it so it allows:
+    */5
+    0
+    30
+    */30
+    0,30
+    30,0
+- Do NOT remove validation logic entirely.
+- Keep structure intact and only extend allowed minute formats.
+
+3. REMOVE HARD 30-MINUTE ERROR LANGUAGE
+- Update any error message that says:
+  "publishQueue schedule must run on 30-minute boundaries"
+- Replace with:
+  "publishQueue schedule must run on 5-minute or 30-minute boundaries."
+
+4. CONFIRM PIPELINE SAFETY
+Verify and confirm in your answer that:
+- BigQuery row claiming logic (PENDING → IN_PROGRESS) remains unchanged
+- Exponential backoff logic is untouched
+- maxAttempts logic remains intact
+- Lease reclaim logic remains intact
+- UUID idempotency logic for CREATE remains intact
+- No change was made to retry intervals
+- Only polling frequency changed
+
+5. CONFIRM FINAL RUNTIME BEHAVIOUR
+Simulate this execution:
+- A plan is confirmed in Scheduler.
+- publish_queue rows are written.
+- Within maximum 5 minutes, publishQueue pipeline processes them.
+- Commusoft gets updated.
+- If Commusoft is down, retry and backoff still function correctly.
+
+6. CONFIRM NO SIDE EFFECTS
+Check that:
+- No other pipeline frequency was changed.
+- No infinite loop risk was introduced.
+- No tight polling (sub-minute) logic exists.
+- No BigQuery excessive query loop created.
+- Cost impact remains negligible.
+
+7. OUTPUT
+Return:
+- The updated cron config block.
+- The updated validation block.
+- A short technical confirmation of safety.
+
+Keep the answer technical and concise.
+Do not explain business logic.

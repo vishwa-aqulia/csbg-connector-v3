@@ -4,17 +4,33 @@ import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
 import { loadSettings, saveSettings } from "./lib/settingsStore";
-import { PIPELINES, previewPipeline, runPipeline, type PipelineId, getBigQuery } from "./pipelines";
-import { BigQueryControlStore, FileControlStore, type ControlStore, type PipelineSchedule, type PipelineRunLog } from "./lib/controlStore";
+import {
+  PIPELINES,
+  previewPipeline,
+  runPipeline,
+  type PipelineId,
+  getBigQuery,
+} from "./pipelines";
+import {
+  BigQueryControlStore,
+  FileControlStore,
+  type ControlStore,
+  type PipelineSchedule,
+  type PipelineRunLog,
+} from "./lib/controlStore";
 import { computeNextRun, isDue } from "./lib/scheduler";
-import { BIGQUERY_DATASET_ID, BIGQUERY_PROJECT_ID, assertBigQueryOverridesAllowed } from "./lib/bigqueryConfig";
-import { 
-  generateEngineerScheduleDocumentation, 
-  generateUsersShiftsDocumentation, 
+import {
+  BIGQUERY_DATASET_ID,
+  BIGQUERY_PROJECT_ID,
+  assertBigQueryOverridesAllowed,
+} from "./lib/bigqueryConfig";
+import {
+  generateEngineerScheduleDocumentation,
+  generateUsersShiftsDocumentation,
   formatDocumentationAsMarkdown,
   formatDocumentationAsJSON,
   formatDocumentationAsHTML,
-  generateDocumentationPDF
+  generateDocumentationPDF,
 } from "./lib/pipelineDocumentation";
 import { getTwoWaySyncStatus, runTwoWaySync } from "./lib/twoWaySync";
 
@@ -77,36 +93,57 @@ function getHeaderAny(row: Record<string, string>, headers: string[]): string {
   for (const h of headers) {
     const v = row[h];
     if (v !== undefined && v !== null && String(v).trim() !== "") return v;
-    const found = Object.keys(row).find((k) => k.toLowerCase() === h.toLowerCase());
+    const found = Object.keys(row).find(
+      (k) => k.toLowerCase() === h.toLowerCase(),
+    );
     if (found && row[found].trim() !== "") return row[found];
   }
   return "";
 }
 
 function loadEngineersFromCsvFallback(): Array<{ id: number; name: string }> {
-  const csvPath =
-    findCsvPath([
-      ".data/Users.csv",
-      ".data/users.csv",
-      "data/Users.csv",
-      "data/users.csv",
-      "attached_assets/Users.csv",
-      "attached_assets/users.csv",
-      "Users.csv",
-      "users.csv",
-    ]);
+  const csvPath = findCsvPath([
+    ".data/Users.csv",
+    ".data/users.csv",
+    "data/Users.csv",
+    "data/users.csv",
+    "attached_assets/Users.csv",
+    "attached_assets/users.csv",
+    "Users.csv",
+    "users.csv",
+  ]);
   if (!csvPath) return [];
 
   const content = fs.readFileSync(csvPath, "utf-8");
   const rows = parseCSV(content);
   const engineers: Array<{ id: number; name: string }> = [];
   for (const row of rows) {
-    const idRaw = getHeaderAny(row, ["ID", "UserID", "User Id", "EngineerID", "Engineer Id", "Engineer_ID"]);
+    const idRaw = getHeaderAny(row, [
+      "ID",
+      "UserID",
+      "User Id",
+      "EngineerID",
+      "Engineer Id",
+      "Engineer_ID",
+    ]);
     const id = parseInt(String(idRaw || "0"), 10);
     if (!id) continue;
-    const first = getHeaderAny(row, ["Name", "FirstName", "First Name", "first_name"]);
-    const last = getHeaderAny(row, ["Surname", "LastName", "Last Name", "last_name"]);
-    const full = `${first} ${last}`.trim() || getHeaderAny(row, ["FullName", "Full Name"]) || `Engineer ${id}`;
+    const first = getHeaderAny(row, [
+      "Name",
+      "FirstName",
+      "First Name",
+      "first_name",
+    ]);
+    const last = getHeaderAny(row, [
+      "Surname",
+      "LastName",
+      "Last Name",
+      "last_name",
+    ]);
+    const full =
+      `${first} ${last}`.trim() ||
+      getHeaderAny(row, ["FullName", "Full Name"]) ||
+      `Engineer ${id}`;
     engineers.push({ id, name: full });
   }
   return engineers;
@@ -115,18 +152,30 @@ function loadEngineersFromCsvFallback(): Array<{ id: number; name: string }> {
 const pipelineLocks = new Map<string, boolean>();
 
 function pipelineIdFromParam(id: string): PipelineId {
-  if (id === "engineers" || id === "diaryExtract" || id === "publishQueue" || id === "salesOpportunities" || id === "customerData" || id === "jobDescriptions" || id === "customerTypes") return id;
+  if (
+    id === "engineers" ||
+    id === "diaryExtract" ||
+    id === "publishQueue" ||
+    id === "salesOpportunities" ||
+    id === "customerData" ||
+    id === "jobDescriptions" ||
+    id === "customerTypes"
+  )
+    return id;
   throw new Error(`Unknown pipeline: ${id}`);
 }
 
 async function getControlStore(): Promise<ControlStore> {
   const settings = await loadSettings();
   const bq = getBigQuery(settings);
-  
+
   if (bq) {
     try {
       assertBigQueryOverridesAllowed(
-        { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
+        {
+          projectId: settings.bigquery?.projectId,
+          datasetId: settings.bigquery?.datasetId,
+        },
         "Routes.getControlStore",
       );
 
@@ -135,7 +184,10 @@ async function getControlStore(): Promise<ControlStore> {
       await store.ensure();
       return store;
     } catch (e) {
-      console.warn("BigQuery control store failed, falling back to file store:", e);
+      console.warn(
+        "BigQuery control store failed, falling back to file store:",
+        e,
+      );
     }
   }
   return new FileControlStore();
@@ -162,7 +214,10 @@ async function ensureSchedulesSeeded(store: ControlStore) {
   }
 }
 
-export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
+export async function registerRoutes(
+  httpServer: Server,
+  app: Express,
+): Promise<Server> {
   // Health
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
@@ -174,46 +229,56 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
-      const fromdate = String(req.query.fromdate || '2026-01-05');
-      const todate = String(req.query.todate || '2026-01-12');
-      
-      const endpoint = settings.commusoft.endpoints.diary || 'v1/diaryevents';
+
+      const fromdate = String(req.query.fromdate || "2026-01-05");
+      const todate = String(req.query.todate || "2026-01-12");
+
+      const endpoint = settings.commusoft.endpoints.diary || "v1/diaryevents";
       const events = await client.listAll(endpoint, { fromdate, todate });
-      
+
       // Count event types
       const typeCounts: Record<string, number> = {};
       const eventsWithOtherDetails: any[] = [];
-      
+
       for (const e of events) {
-        const t = e.type || 'unknown';
+        const t = e.type || "unknown";
         typeCounts[t] = (typeCounts[t] || 0) + 1;
-        if (e.otherDetails && Array.isArray(e.otherDetails) && e.otherDetails.length > 0) {
+        if (
+          e.otherDetails &&
+          Array.isArray(e.otherDetails) &&
+          e.otherDetails.length > 0
+        ) {
           eventsWithOtherDetails.push(e);
-        } else if (e.otherDetails && typeof e.otherDetails === 'object' && Object.keys(e.otherDetails).length > 0) {
+        } else if (
+          e.otherDetails &&
+          typeof e.otherDetails === "object" &&
+          Object.keys(e.otherDetails).length > 0
+        ) {
           eventsWithOtherDetails.push(e);
         }
       }
-      
+
       // Also fetch with diaryevents endpoint (tabletype=0, basicinfo=0) like the pipeline does
-      const diaryEventsEndpoint = 'diaryevents';
+      const diaryEventsEndpoint = "diaryevents";
       let diaryEvents: any[] = [];
       try {
-        diaryEvents = await client.listAll(diaryEventsEndpoint, { 
-          fromdate, 
+        diaryEvents = await client.listAll(diaryEventsEndpoint, {
+          fromdate,
           todate,
           tabletype: 0,
           basicinfo: 0,
         });
       } catch (e) {
-        console.log('[Debug] diaryevents endpoint error:', e);
+        console.log("[Debug] diaryevents endpoint error:", e);
       }
-      
+
       // Find job event samples
-      const jobEvents = events.filter(e => e.type === 'job');
-      const opportunityEvents = events.filter(e => e.type === 'opportunity');
-      const diaryJobEvents = diaryEvents.filter((e: any) => e.type === 'job' || e.typeChar === 'j');
-      
+      const jobEvents = events.filter((e) => e.type === "job");
+      const opportunityEvents = events.filter((e) => e.type === "opportunity");
+      const diaryJobEvents = diaryEvents.filter(
+        (e: any) => e.type === "job" || e.typeChar === "j",
+      );
+
       res.json({
         endpoint,
         params: { fromdate, todate },
@@ -228,7 +293,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           sampleJobEvents: diaryJobEvents.slice(0, 2),
         },
         allFieldsFromFirstEvent: events[0] ? Object.keys(events[0]) : [],
-        allFieldsFromFirstJobEvent: jobEvents[0] ? Object.keys(jobEvents[0]) : [],
+        allFieldsFromFirstJobEvent: jobEvents[0]
+          ? Object.keys(jobEvents[0])
+          : [],
       });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || String(e) });
@@ -241,30 +308,35 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       const jobId = Number(req.query.jobId || 38765);
       const customerId = Number(req.query.customerId || 14280);
-      
+
       // Fetch job via /jobs endpoint
-      const jobs = await client.list('jobs', {
-        id_search_field: 'jobId',
-        id_search_value: jobId
+      const jobs = await client.list("jobs", {
+        id_search_field: "jobId",
+        id_search_value: jobId,
       });
-      
+
       // Try to fetch job parts
       let parts: any[] = [];
       try {
-        parts = await client.listAll(`customers/${customerId}/jobs/${jobId}/jobparts`);
+        parts = await client.listAll(
+          `customers/${customerId}/jobs/${jobId}/jobparts`,
+        );
       } catch (e: any) {
-        console.log('Parts fetch error:', e.message);
+        console.log("Parts fetch error:", e.message);
       }
-      
+
       // Try mappingskills endpoint with different tableTypes
       const mappingSkillsResults: Record<string, any> = {};
       const tableTypes = [31, 6, 5, 1, 0]; // job=31, other types to try
       for (const tableType of tableTypes) {
         try {
-          const result = await client.list('mappingskills', { tableType, tableId: jobId });
+          const result = await client.list("mappingskills", {
+            tableType,
+            tableId: jobId,
+          });
           if (result && result.length > 0) {
             mappingSkillsResults[`tableType${tableType}`] = result;
           }
@@ -272,7 +344,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           // Skip
         }
       }
-      
+
       // Try job skills endpoint variations
       let jobSkillsData: any = null;
       const skillEndpoints = [
@@ -280,7 +352,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         `customers/${customerId}/jobs/${jobId}/skills`,
         `jobs/${jobId}/skill`,
       ];
-      
+
       for (const endpoint of skillEndpoints) {
         try {
           jobSkillsData = await client.list(endpoint);
@@ -289,41 +361,53 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           // Continue to next endpoint
         }
       }
-      
+
       // Try to get job types/templates that might have skill mappings
       let jobTypes: any[] = [];
       let jobTemplates: any[] = [];
       try {
-        jobTypes = await client.list('jobtypes');
+        jobTypes = await client.list("jobtypes");
       } catch (e: any) {
         // Skip
       }
       try {
-        jobTemplates = await client.list('jobtemplates');
+        jobTemplates = await client.list("jobtemplates");
       } catch (e: any) {
         // Skip
       }
-      
+
       // Try to get job with additional data - use columns or fields param
       let jobWithColumns: any = null;
       try {
-        jobWithColumns = await client.list('jobs', {
-          id_search_field: 'jobId',
+        jobWithColumns = await client.list("jobs", {
+          id_search_field: "jobId",
           id_search_value: jobId,
-          columns: 'all'
+          columns: "all",
         });
       } catch (e: any) {
         // Skip
       }
-      
+
       // Try to get job descriptions / descriptions endpoint - expanded search
       let jobDescriptions: any[] = [];
       const descEndpoints = [
-        'jobdescriptions', 'job-descriptions', 'descriptions', 'jobtypes', 'job_descriptions',
-        'jobdescription', 'job_types', 'servicetypes', 'service-types', 'servicetype',
-        'worktypes', 'work-types', 'worktype', 'categories', 'jobcategories'
+        "jobdescriptions",
+        "job-descriptions",
+        "descriptions",
+        "jobtypes",
+        "job_descriptions",
+        "jobdescription",
+        "job_types",
+        "servicetypes",
+        "service-types",
+        "servicetype",
+        "worktypes",
+        "work-types",
+        "worktype",
+        "categories",
+        "jobcategories",
       ];
-      let workingDescEndpoint = '';
+      let workingDescEndpoint = "";
       const endpointResults: Record<string, string> = {};
       for (const endpoint of descEndpoints) {
         try {
@@ -334,25 +418,28 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             endpointResults[endpoint] = `found ${result.length} items`;
             break;
           } else {
-            endpointResults[endpoint] = 'empty';
+            endpointResults[endpoint] = "empty";
           }
         } catch (e: any) {
-          endpointResults[endpoint] = e.message?.includes('404') ? '404' : 'error';
+          endpointResults[endpoint] = e.message?.includes("404")
+            ? "404"
+            : "error";
         }
       }
-      
+
       // If we found job descriptions, look for the one matching this job
-      const jobDesc = jobs[0] ? jobs[0]['Job Description'] : null;
+      const jobDesc = jobs[0] ? jobs[0]["Job Description"] : null;
       let matchingDescription: any = null;
       if (jobDesc && jobDescriptions.length > 0) {
-        matchingDescription = jobDescriptions.find((d: any) => 
-          d.description === jobDesc || 
-          d.name === jobDesc || 
-          d.Description === jobDesc ||
-          d.Name === jobDesc
+        matchingDescription = jobDescriptions.find(
+          (d: any) =>
+            d.description === jobDesc ||
+            d.name === jobDesc ||
+            d.Description === jobDesc ||
+            d.Name === jobDesc,
         );
       }
-      
+
       res.json({
         jobId,
         customerId,
@@ -368,10 +455,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         jobTypesCount: jobTypes.length,
         jobTemplates: jobTemplates.slice(0, 3),
         jobTemplatesCount: jobTemplates.length,
-        jobDescriptionsEndpoint: workingDescEndpoint || 'none found',
+        jobDescriptionsEndpoint: workingDescEndpoint || "none found",
         jobDescriptionsCount: jobDescriptions.length,
         sampleJobDescriptions: jobDescriptions.slice(0, 3),
-        jobDescriptionFields: jobDescriptions[0] ? Object.keys(jobDescriptions[0]) : [],
+        jobDescriptionFields: jobDescriptions[0]
+          ? Object.keys(jobDescriptions[0])
+          : [],
         matchingDescription,
         endpointSearchResults: endpointResults,
       });
@@ -386,12 +475,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       const jobId = Number(req.query.jobId || 38903);
       const customerId = Number(req.query.customerId || 3311);
-      
+
       const results: Record<string, any> = {};
-      
+
       // Try many different endpoint patterns for job skills
       const endpointsToTry = [
         `jobs/${jobId}/skills`,
@@ -406,48 +495,54 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         `jobskills/${jobId}`,
         `skillmappings?jobId=${jobId}`,
       ];
-      
+
       for (const endpoint of endpointsToTry) {
         try {
           const result = await client.list(endpoint);
           if (result && (Array.isArray(result) ? result.length > 0 : true)) {
             results[endpoint] = result;
           } else {
-            results[endpoint] = 'empty';
+            results[endpoint] = "empty";
           }
         } catch (e: any) {
-          results[endpoint] = e.message?.includes('404') ? '404' : `error: ${e.message?.slice(0, 50)}`;
+          results[endpoint] = e.message?.includes("404")
+            ? "404"
+            : `error: ${e.message?.slice(0, 50)}`;
         }
       }
-      
+
       // Try fetching ALL mappingskills and filter for this job
       try {
-        const allMappingSkills = await client.listAll('mappingskills');
-        results['mappingskills (all)'] = { 
+        const allMappingSkills = await client.listAll("mappingskills");
+        results["mappingskills (all)"] = {
           totalCount: allMappingSkills.length,
           sample: allMappingSkills.slice(0, 3),
           fields: allMappingSkills[0] ? Object.keys(allMappingSkills[0]) : [],
-          forThisJob: allMappingSkills.filter((m: any) => 
-            m.tableId == jobId || m.table_id == jobId || m.tableid == jobId ||
-            m.jobId == jobId || m.job_id == jobId
-          )
+          forThisJob: allMappingSkills.filter(
+            (m: any) =>
+              m.tableId == jobId ||
+              m.table_id == jobId ||
+              m.tableid == jobId ||
+              m.jobId == jobId ||
+              m.job_id == jobId,
+          ),
         };
       } catch (e: any) {
-        results['mappingskills (all)'] = { error: e.message?.slice(0, 100) };
+        results["mappingskills (all)"] = { error: e.message?.slice(0, 100) };
       }
-      
+
       // Try skills endpoint to get all available skills
       try {
-        const allSkills = await client.listAll('skills');
-        results['skills (all)'] = { 
+        const allSkills = await client.listAll("skills");
+        results["skills (all)"] = {
           count: allSkills.length,
           sample: allSkills.slice(0, 3),
-          fields: allSkills[0] ? Object.keys(allSkills[0]) : []
+          fields: allSkills[0] ? Object.keys(allSkills[0]) : [],
         };
       } catch (e: any) {
-        results['skills (all)'] = { error: e.message?.slice(0, 100) };
+        results["skills (all)"] = { error: e.message?.slice(0, 100) };
       }
-      
+
       res.json({ jobId, customerId, results });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || String(e) });
@@ -460,29 +555,35 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       // Try jobdescriptions with various params
       const results: Record<string, any> = {};
-      
+
       // Basic call
       try {
-        const basic = await client.list('jobdescriptions');
-        results.basic = { count: basic?.length ?? 0, sample: basic?.slice(0, 2) };
+        const basic = await client.list("jobdescriptions");
+        results.basic = {
+          count: basic?.length ?? 0,
+          sample: basic?.slice(0, 2),
+        };
       } catch (e: any) {
         results.basic = { error: e.message };
       }
-      
+
       // With deleted=0
       try {
-        const active = await client.list('jobdescriptions', { deleted: 0 });
-        results.withDeleted0 = { count: active?.length ?? 0, sample: active?.slice(0, 2) };
+        const active = await client.list("jobdescriptions", { deleted: 0 });
+        results.withDeleted0 = {
+          count: active?.length ?? 0,
+          sample: active?.slice(0, 2),
+        };
       } catch (e: any) {
         results.withDeleted0 = { error: e.message };
       }
-      
+
       // listAll
       try {
-        const all = await client.listAll('jobdescriptions');
+        const all = await client.listAll("jobdescriptions");
         results.listAll = { count: all?.length ?? 0, sample: all?.slice(0, 2) };
         if (all?.length > 0) {
           results.allFields = Object.keys(all[0]);
@@ -490,7 +591,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       } catch (e: any) {
         results.listAll = { error: e.message };
       }
-      
+
       res.json(results);
     } catch (e: any) {
       res.status(500).json({ error: e?.message || String(e) });
@@ -502,15 +603,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
-      const { buildDiaryExtractPreview } = await import("./pipelines/diaryExtract");
+      const { buildDiaryExtractPreview } = await import(
+        "./pipelines/diaryExtract"
+      );
       const client = getCommusoftClient(settings);
-      
-      const fromDate = String(req.query.fromDate || '2026-01-12');
-      const toDate = String(req.query.toDate || '2026-01-14');
+
+      const fromDate = String(req.query.fromDate || "2026-01-12");
+      const toDate = String(req.query.toDate || "2026-01-14");
       const limit = Math.min(Number(req.query.limit || 20), 100);
-      
-      const preview = await buildDiaryExtractPreview(settings, client, fromDate, toDate, limit);
-      
+
+      const preview = await buildDiaryExtractPreview(
+        settings,
+        client,
+        fromDate,
+        toDate,
+        limit,
+      );
+
       // Analyze the data for verification
       const skillStats = {
         engineersWithSkills: 0,
@@ -518,10 +627,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         jobsWithSkills: 0,
         jobsWithoutSkills: 0,
       };
-      
+
       const seenEngineers = new Map<number, { name: string; skills: string }>();
-      const jobSamples: Array<{ diary_id: number; description: string; job_skills: string; parts_required: boolean }> = [];
-      
+      const jobSamples: Array<{
+        diary_id: number;
+        description: string;
+        job_skills: string;
+        parts_required: boolean;
+      }> = [];
+
       for (const row of preview.rows) {
         if (!seenEngineers.has(row.engineer_id)) {
           seenEngineers.set(row.engineer_id, {
@@ -534,7 +648,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             skillStats.engineersWithoutSkills++;
           }
         }
-        
+
         if (row.event_type === 1) {
           if (row.job_skills) {
             skillStats.jobsWithSkills++;
@@ -551,16 +665,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           }
         }
       }
-      
+
       const engineerSkillsSample = Array.from(seenEngineers.entries())
         .slice(0, 10)
         .map(([id, data]) => ({
           engineer_id: id,
           name: data.name,
-          skills: data.skills || '(no skills)',
-          skillCount: data.skills ? data.skills.split(', ').length : 0,
+          skills: data.skills || "(no skills)",
+          skillCount: data.skills ? data.skills.split(", ").length : 0,
         }));
-      
+
       res.json({
         success: true,
         dateRange: { from: fromDate, to: toDate },
@@ -571,9 +685,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         warnings: preview.stats.warnings || [],
         missingFromApi: preview.stats.missingFromApi || [],
         notes: {
-          engineer_skills: "Built from /skills/{id}/users endpoint - iterates all skills and maps to engineers",
-          job_skills: "LIMITATION: Commusoft jobs API does not expose skill fields - may be empty",
-          parts_required: "Uses /customers/{id}/jobs/{jobId}/jobparts?count=true endpoint",
+          engineer_skills:
+            "Built from /skills/{id}/users endpoint - iterates all skills and maps to engineers",
+          job_skills:
+            "LIMITATION: Commusoft jobs API does not expose skill fields - may be empty",
+          parts_required:
+            "Uses /customers/{id}/jobs/{jobId}/jobparts?count=true endpoint",
           delta_sync: "Uses MERGE statement to upsert/delete rows in BigQuery",
         },
       });
@@ -588,40 +705,53 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
-      const checks: Array<{ name: string; passed: boolean; detail: string }> = [];
-      const endpointDiscovery: Array<{ endpoint: string; status: string; detail: string }> = [];
+
+      const checks: Array<{ name: string; passed: boolean; detail: string }> =
+        [];
+      const endpointDiscovery: Array<{
+        endpoint: string;
+        status: string;
+        detail: string;
+      }> = [];
       let sampleJobMapping: any = null;
-      
+
       // 1. Test API Connection - fetch skills (small endpoint)
       let skills: any[] = [];
       try {
-        skills = await client.listAll('skills');
+        skills = await client.listAll("skills");
         checks.push({
           name: "API Connection",
           passed: true,
           detail: `Connected to Commusoft API successfully`,
         });
-        endpointDiscovery.push({ endpoint: 'skills', status: 'AVAILABLE', detail: `${skills.length} skills found` });
+        endpointDiscovery.push({
+          endpoint: "skills",
+          status: "AVAILABLE",
+          detail: `${skills.length} skills found`,
+        });
       } catch (e: any) {
         checks.push({
           name: "API Connection",
           passed: false,
           detail: `Failed to connect: ${e?.message || String(e)}`,
         });
-        endpointDiscovery.push({ endpoint: 'skills', status: 'ERROR', detail: e?.message || String(e) });
+        endpointDiscovery.push({
+          endpoint: "skills",
+          status: "ERROR",
+          detail: e?.message || String(e),
+        });
       }
-      
+
       // 2. Test diary events endpoint (next 7 days)
       const today = new Date();
-      const fromDate = today.toISOString().split('T')[0];
+      const fromDate = today.toISOString().split("T")[0];
       const futureDate = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
-      const toDate = futureDate.toISOString().split('T')[0];
-      
+      const toDate = futureDate.toISOString().split("T")[0];
+
       let diaryEvents: any[] = [];
       try {
-        diaryEvents = await client.listAll('diaryevents', { 
-          fromdate: fromDate, 
+        diaryEvents = await client.listAll("diaryevents", {
+          fromdate: fromDate,
           todate: toDate,
           tabletype: 0,
           basicinfo: 0,
@@ -632,153 +762,203 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           passed: true,
           detail: `Fetched ${diaryEvents.length} events for ${fromDate} to ${toDate}`,
         });
-        endpointDiscovery.push({ endpoint: 'diaryevents', status: 'AVAILABLE', detail: `${diaryEvents.length} events` });
+        endpointDiscovery.push({
+          endpoint: "diaryevents",
+          status: "AVAILABLE",
+          detail: `${diaryEvents.length} events`,
+        });
       } catch (e: any) {
         checks.push({
           name: "Diary Events",
           passed: false,
           detail: `Failed: ${e?.message || String(e)}`,
         });
-        endpointDiscovery.push({ endpoint: 'diaryevents', status: 'ERROR', detail: e?.message || String(e) });
+        endpointDiscovery.push({
+          endpoint: "diaryevents",
+          status: "ERROR",
+          detail: e?.message || String(e),
+        });
       }
-      
+
       // 3. Find first job event and test job/parts endpoints
-      const jobEvents = diaryEvents.filter((e: any) => 
-        e.type === 'job' || e.typeChar === 'j' || Number(e.typeChar) === 1
+      const jobEvents = diaryEvents.filter(
+        (e: any) =>
+          e.type === "job" || e.typeChar === "j" || Number(e.typeChar) === 1,
       );
-      
+
       if (jobEvents.length > 0) {
         const sampleEvent = jobEvents[0];
-        
+
         // Extract nested data from otherDetails and redirectDetails (same as diaryExtract pipeline)
-        const otherDetails = sampleEvent.otherDetails && typeof sampleEvent.otherDetails === 'object' && !Array.isArray(sampleEvent.otherDetails) 
-          ? sampleEvent.otherDetails 
-          : {};
-        const redirectDetails = sampleEvent.redirectDetails && typeof sampleEvent.redirectDetails === 'object' && !Array.isArray(sampleEvent.redirectDetails)
-          ? sampleEvent.redirectDetails
-          : {};
-        
+        const otherDetails =
+          sampleEvent.otherDetails &&
+          typeof sampleEvent.otherDetails === "object" &&
+          !Array.isArray(sampleEvent.otherDetails)
+            ? sampleEvent.otherDetails
+            : {};
+        const redirectDetails =
+          sampleEvent.redirectDetails &&
+          typeof sampleEvent.redirectDetails === "object" &&
+          !Array.isArray(sampleEvent.redirectDetails)
+            ? sampleEvent.redirectDetails
+            : {};
+
         // Extract jobId from redirectDetails.jobId (primary) or top-level fields (fallback)
-        const jobId = redirectDetails.jobId || sampleEvent.tablePkId || sampleEvent.table_pk_id || 
-          sampleEvent.jobId || sampleEvent.TablePkId || sampleEvent.job_id || sampleEvent.tablePkID;
-        
+        const jobId =
+          redirectDetails.jobId ||
+          sampleEvent.tablePkId ||
+          sampleEvent.table_pk_id ||
+          sampleEvent.jobId ||
+          sampleEvent.TablePkId ||
+          sampleEvent.job_id ||
+          sampleEvent.tablePkID;
+
         // customerId from otherDetails, redirectDetails, or top-level fields
-        let customerId = otherDetails.customerId || otherDetails.propertyId || 
-          redirectDetails.customerId || redirectDetails.propertyId ||
-          sampleEvent.customerId || sampleEvent.customer_id || sampleEvent.propertyId ||
-          sampleEvent.CustomerId || sampleEvent.property_id;
-        
+        let customerId =
+          otherDetails.customerId ||
+          otherDetails.propertyId ||
+          redirectDetails.customerId ||
+          redirectDetails.propertyId ||
+          sampleEvent.customerId ||
+          sampleEvent.customer_id ||
+          sampleEvent.propertyId ||
+          sampleEvent.CustomerId ||
+          sampleEvent.property_id;
+
         // Test jobs endpoint - guard against undefined jobId
         if (!jobId) {
           checks.push({
             name: "Job Data Extraction",
             passed: false,
-            detail: `CRITICAL: Could not extract jobId from diary event. Available fields: ${Object.keys(sampleEvent).join(', ')}`,
+            detail: `CRITICAL: Could not extract jobId from diary event. Available fields: ${Object.keys(sampleEvent).join(", ")}`,
           });
         } else {
           try {
-            const jobData = await client.listAll('jobs', { 
-              'id[exact]': jobId, 
-              limit: 1, 
-              basicinfo: 0 
+            const jobData = await client.listAll("jobs", {
+              "id[exact]": jobId,
+              limit: 1,
+              basicinfo: 0,
             });
-            
+
             if (jobData.length > 0) {
               const job = jobData[0];
               const jobKeys = Object.keys(job);
-              const hasSkillField = jobKeys.some(k => 
-                k.toLowerCase().includes('skill') || k.toLowerCase().includes('selectedskill')
+              const hasSkillField = jobKeys.some(
+                (k) =>
+                  k.toLowerCase().includes("skill") ||
+                  k.toLowerCase().includes("selectedskill"),
               );
-              
-              endpointDiscovery.push({ 
-                endpoint: 'jobs', 
-                status: 'AVAILABLE', 
-                detail: `${jobKeys.length} fields returned` 
+
+              endpointDiscovery.push({
+                endpoint: "jobs",
+                status: "AVAILABLE",
+                detail: `${jobKeys.length} fields returned`,
               });
-              
+
               // Check for skill fields in job data
               checks.push({
                 name: "Job Skills Field",
                 passed: false,
-                detail: hasSkillField 
-                  ? `Found skill field in job data` 
-                  : `API_LIMITATION: jobs endpoint has no skill fields (selectedSkill, skill_id). Checked ${jobKeys.length} fields: ${jobKeys.slice(0, 10).join(', ')}...`,
+                detail: hasSkillField
+                  ? `Found skill field in job data`
+                  : `API_LIMITATION: jobs endpoint has no skill fields (selectedSkill, skill_id). Checked ${jobKeys.length} fields: ${jobKeys.slice(0, 10).join(", ")}...`,
               });
-              
+
               // Extract customerId from job response if not already set
               if (!customerId) {
-                customerId = job['propertyId'] || job['Job Customer Id'] || job['Customer.Account.Number'];
+                customerId =
+                  job["propertyId"] ||
+                  job["Job Customer Id"] ||
+                  job["Customer.Account.Number"];
               }
-              
+
               // Build sample mapping
               sampleJobMapping = {
                 diary_event_id: sampleEvent.id,
-                job_id: jobId || job['jobId'],
-                property_id: job['propertyId'],
-                customer_name: job['Customer Name'] || job['Contact Name'],
-                customer_address: job['Job Address Line 1'],
-                customer_postcode: job['Job Address Postcode'],
-                quoted_amount: job['Quoted Amount'],
-                job_skills: hasSkillField ? 'WOULD BE POPULATED' : '',
+                job_id: jobId || job["jobId"],
+                property_id: job["propertyId"],
+                customer_name: job["Customer Name"] || job["Contact Name"],
+                customer_address: job["Job Address Line 1"],
+                customer_postcode: job["Job Address Postcode"],
+                quoted_amount: job["Quoted Amount"],
+                job_skills: hasSkillField ? "WOULD BE POPULATED" : "",
                 job_fields_checked: jobKeys.length,
-                skill_fields_found: jobKeys.filter((k: string) => k.toLowerCase().includes('skill')),
+                skill_fields_found: jobKeys.filter((k: string) =>
+                  k.toLowerCase().includes("skill"),
+                ),
               };
             } else {
-              endpointDiscovery.push({ endpoint: 'jobs', status: 'EMPTY', detail: `No job found with id=${jobId}` });
+              endpointDiscovery.push({
+                endpoint: "jobs",
+                status: "EMPTY",
+                detail: `No job found with id=${jobId}`,
+              });
             }
           } catch (e: any) {
-            endpointDiscovery.push({ endpoint: 'jobs', status: 'ERROR', detail: e?.message || String(e) });
+            endpointDiscovery.push({
+              endpoint: "jobs",
+              status: "ERROR",
+              detail: e?.message || String(e),
+            });
           }
         }
-        
+
         // Test parts endpoint - use jobId from job response if needed
         const finalJobId = jobId || sampleJobMapping?.job_id;
         const finalCustomerId = customerId || sampleJobMapping?.property_id;
-        
+
         if (finalJobId && finalCustomerId) {
           try {
             const partsEndpoint = `customers/${finalCustomerId}/jobs/${finalJobId}/jobparts`;
-            const partsResponse = await client.getJson(partsEndpoint, { params: { count: 'true' } });
-            const partsCount = partsResponse?.count || partsResponse?.totalRecords || 
+            const partsResponse = await client.getJson(partsEndpoint, {
+              params: { count: "true" },
+            });
+            const partsCount =
+              partsResponse?.count ||
+              partsResponse?.totalRecords ||
               (Array.isArray(partsResponse) ? partsResponse.length : 0);
-            
+
             checks.push({
               name: "Parts Check",
               passed: true,
               detail: `Jobparts endpoint works. Job ${finalJobId} (customer ${finalCustomerId}) has ${partsCount} parts`,
             });
-            endpointDiscovery.push({ 
-              endpoint: `customers/{id}/jobs/{id}/jobparts`, 
-              status: 'AVAILABLE', 
-              detail: `parts_required=${partsCount > 0}` 
+            endpointDiscovery.push({
+              endpoint: `customers/{id}/jobs/{id}/jobparts`,
+              status: "AVAILABLE",
+              detail: `parts_required=${partsCount > 0}`,
             });
-            
+
             if (sampleJobMapping) {
               sampleJobMapping.parts_required = partsCount > 0;
               sampleJobMapping.parts_count = partsCount;
             }
           } catch (e: any) {
             const errMsg = e?.message || String(e);
-            const is404 = errMsg.includes('404') || errMsg.includes('Not Found');
+            const is404 =
+              errMsg.includes("404") || errMsg.includes("Not Found");
             checks.push({
               name: "Parts Check",
               passed: is404,
-              detail: is404 
+              detail: is404
                 ? `Jobparts endpoint not available for this job (404) - parts_required will be false`
                 : `Error: ${errMsg}`,
             });
-            endpointDiscovery.push({ 
-              endpoint: `customers/{id}/jobs/{id}/jobparts`, 
-              status: is404 ? 'NOT_FOUND' : 'ERROR', 
-              detail: errMsg 
+            endpointDiscovery.push({
+              endpoint: `customers/{id}/jobs/{id}/jobparts`,
+              status: is404 ? "NOT_FOUND" : "ERROR",
+              detail: errMsg,
             });
           }
         }
-        
+
         checks.push({
           name: "Customer Data",
-          passed: Boolean(sampleJobMapping?.customer_name || sampleJobMapping?.customer_address),
-          detail: sampleJobMapping?.customer_name 
+          passed: Boolean(
+            sampleJobMapping?.customer_name ||
+              sampleJobMapping?.customer_address,
+          ),
+          detail: sampleJobMapping?.customer_name
             ? `Customer data available from jobs endpoint: ${sampleJobMapping.customer_name}`
             : `No customer data in sample job`,
         });
@@ -789,23 +969,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           detail: `No job events in next 7 days (${diaryEvents.length} total events found)`,
         });
       }
-      
+
       // 4. Test engineer skills lookup
       if (skills.length > 0) {
         try {
           const firstSkill = skills[0];
           const skillId = firstSkill.id || firstSkill.ID;
           const skillUsers = await client.listAll(`skills/${skillId}/users`);
-          
+
           checks.push({
             name: "Engineer Skills",
             passed: true,
             detail: `skills/{id}/users works: ${skillUsers.length} engineers have skill "${firstSkill.description || firstSkill.name}"`,
           });
-          endpointDiscovery.push({ 
-            endpoint: 'skills/{id}/users', 
-            status: 'AVAILABLE', 
-            detail: `${skillUsers.length} users for skill ${skillId}` 
+          endpointDiscovery.push({
+            endpoint: "skills/{id}/users",
+            status: "AVAILABLE",
+            detail: `${skillUsers.length} users for skill ${skillId}`,
           });
         } catch (e: any) {
           checks.push({
@@ -815,32 +995,39 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           });
         }
       }
-      
+
       // 5. Document API limitations
       const apiLimitations = [
-        { field: 'job_skills', reason: 'jobs endpoint does not expose selectedSkill or skill_id fields', endpointsTried: ['jobs', 'mappingskills'] },
+        {
+          field: "job_skills",
+          reason:
+            "jobs endpoint does not expose selectedSkill or skill_id fields",
+          endpointsTried: ["jobs", "mappingskills"],
+        },
       ];
-      
+
       checks.push({
         name: "API Limitations Documented",
         passed: true,
-        detail: `${apiLimitations.length} known limitation(s): ${apiLimitations.map(l => l.field).join(', ')}`,
+        detail: `${apiLimitations.length} known limitation(s): ${apiLimitations.map((l) => l.field).join(", ")}`,
       });
-      
+
       // Critical checks that MUST pass for overall PASS - excludes known API limitations
       const knownLimitations = ["Job Skills Field"];
-      const criticalChecks = checks.filter(c => !knownLimitations.includes(c.name));
-      const criticalPassed = criticalChecks.every(c => c.passed);
-      const passedCount = checks.filter(c => c.passed).length;
-      
+      const criticalChecks = checks.filter(
+        (c) => !knownLimitations.includes(c.name),
+      );
+      const criticalPassed = criticalChecks.every((c) => c.passed);
+      const passedCount = checks.filter((c) => c.passed).length;
+
       // Calculate failed critical checks for summary
-      const failedCritical = criticalChecks.filter(c => !c.passed);
-      
+      const failedCritical = criticalChecks.filter((c) => !c.passed);
+
       res.json({
         result: criticalPassed ? "PASS" : "FAIL",
-        summary: criticalPassed 
+        summary: criticalPassed
           ? `${passedCount}/${checks.length} checks passed (${knownLimitations.length} known API limitation)`
-          : `FAILED: ${failedCritical.map(c => c.name).join(', ')}`,
+          : `FAILED: ${failedCritical.map((c) => c.name).join(", ")}`,
         dateRange: { from: fromDate, to: toDate },
         skillCount: skills.length,
         eventCount: diaryEvents.length,
@@ -868,23 +1055,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       // Parse query params
       const today = new Date();
-      const defaultFromDate = today.toISOString().split('T')[0];
+      const defaultFromDate = today.toISOString().split("T")[0];
       const futureDate = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
-      const defaultToDate = futureDate.toISOString().split('T')[0];
+      const defaultToDate = futureDate.toISOString().split("T")[0];
 
       const fromdate = String(req.query.fromdate || defaultFromDate);
       const todate = String(req.query.todate || defaultToDate);
       const limit = Math.min(Number(req.query.limit) || 25, 100);
-      const engineerId = req.query.engineerId ? Number(req.query.engineerId) : null;
-      const includeRaw = req.query.includeRaw === '1' || req.query.includeRaw === 'true';
+      const engineerId = req.query.engineerId
+        ? Number(req.query.engineerId)
+        : null;
+      const includeRaw =
+        req.query.includeRaw === "1" || req.query.includeRaw === "true";
 
       // Get diary endpoint from settings
-      const diaryEndpoint = settings?.commusoft?.endpoints?.diary || 'diaryevents';
-      const baseUrl = settings?.commusoft?.baseUrl || 'https://app.commusoft.co.uk/webservice_dev.php/api/v1';
+      const diaryEndpoint =
+        settings?.commusoft?.endpoints?.diary || "diaryevents";
+      const baseUrl =
+        settings?.commusoft?.baseUrl ||
+        "https://app.commusoft.co.uk/webservice_dev.php/api/v1";
 
       // A) Request info (redact tokens)
       const requestInfo = {
-        baseUrl: baseUrl.replace(/token=[^&]+/g, 'token=***REDACTED***'),
+        baseUrl: baseUrl.replace(/token=[^&]+/g, "token=***REDACTED***"),
         diaryEndpoint,
         queryParams: {
           fromdate,
@@ -918,8 +1111,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // Filter by engineer if specified
       const filteredEvents = engineerId
         ? allEvents.filter((e: any) => {
-            const resourceId = e.resourceId || e.resource_id || e.userId || e.user_id || 
-              e.engineerId || e.engineer_id || e.ResourceId || e.UserId;
+            const resourceId =
+              e.resourceId ||
+              e.resource_id ||
+              e.userId ||
+              e.user_id ||
+              e.engineerId ||
+              e.engineer_id ||
+              e.ResourceId ||
+              e.UserId;
             return Number(resourceId) === engineerId;
           })
         : allEvents;
@@ -933,26 +1133,55 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       for (const e of filteredEvents) {
         // Check resource/engineer id
-        const resourceId = e.resourceId || e.resource_id || e.userId || e.user_id || 
-          e.engineerId || e.engineer_id || e.ResourceId || e.UserId;
+        const resourceId =
+          e.resourceId ||
+          e.resource_id ||
+          e.userId ||
+          e.user_id ||
+          e.engineerId ||
+          e.engineer_id ||
+          e.ResourceId ||
+          e.UserId;
         if (!resourceId) missingResourceId++;
 
         // Check start/end
-        const start = e.start || e.Start || e.startDate || e.start_date || e.from || e.fromDate;
-        const end = e.end || e.End || e.endDate || e.end_date || e.to || e.toDate;
+        const start =
+          e.start ||
+          e.Start ||
+          e.startDate ||
+          e.start_date ||
+          e.from ||
+          e.fromDate;
+        const end =
+          e.end || e.End || e.endDate || e.end_date || e.to || e.toDate;
         if (!start || !end) missingStartOrEnd++;
 
         // Check if job-like (has type indicating job)
         const typeChar = e.typeChar || e.type_char || e.typechar;
         const eventType = e.type || e.Type || e.eventType;
-        const isJobLike = typeChar === 'j' || typeChar === 'J' || Number(typeChar) === 1 ||
-          eventType === 'job' || eventType === 'Job' || eventType === 1;
+        const isJobLike =
+          typeChar === "j" ||
+          typeChar === "J" ||
+          Number(typeChar) === 1 ||
+          eventType === "job" ||
+          eventType === "Job" ||
+          eventType === 1;
 
         // Extract jobId from redirectDetails
-        const redirectDetails = e.redirectDetails && typeof e.redirectDetails === 'object' && !Array.isArray(e.redirectDetails)
-          ? e.redirectDetails : {};
-        const jobId = redirectDetails.jobId || e.tablePkId || e.table_pk_id || e.jobId || 
-          e.TablePkId || e.job_id || e.tablePkID;
+        const redirectDetails =
+          e.redirectDetails &&
+          typeof e.redirectDetails === "object" &&
+          !Array.isArray(e.redirectDetails)
+            ? e.redirectDetails
+            : {};
+        const jobId =
+          redirectDetails.jobId ||
+          e.tablePkId ||
+          e.table_pk_id ||
+          e.jobId ||
+          e.TablePkId ||
+          e.job_id ||
+          e.tablePkID;
 
         if (isJobLike) {
           jobLikeEvents++;
@@ -986,31 +1215,75 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       };
 
       for (const e of keyInventoryEvents) {
-        Object.keys(e).forEach(k => topLevelKeysUnion.add(k));
+        Object.keys(e).forEach((k) => topLevelKeysUnion.add(k));
 
         // Capture first non-null example for each key
         if (exampleKeyValues.resourceId === null) {
-          exampleKeyValues.resourceId = e.resourceId || e.resource_id || e.userId || e.user_id || 
-            e.engineerId || e.engineer_id || e.ResourceId || e.UserId || null;
+          exampleKeyValues.resourceId =
+            e.resourceId ||
+            e.resource_id ||
+            e.userId ||
+            e.user_id ||
+            e.engineerId ||
+            e.engineer_id ||
+            e.ResourceId ||
+            e.UserId ||
+            null;
         }
         if (exampleKeyValues.start === null) {
-          exampleKeyValues.start = e.start || e.Start || e.startDate || e.start_date || e.from || e.fromDate || null;
+          exampleKeyValues.start =
+            e.start ||
+            e.Start ||
+            e.startDate ||
+            e.start_date ||
+            e.from ||
+            e.fromDate ||
+            null;
         }
         if (exampleKeyValues.end === null) {
-          exampleKeyValues.end = e.end || e.End || e.endDate || e.end_date || e.to || e.toDate || null;
+          exampleKeyValues.end =
+            e.end ||
+            e.End ||
+            e.endDate ||
+            e.end_date ||
+            e.to ||
+            e.toDate ||
+            null;
         }
         if (exampleKeyValues.title === null) {
-          exampleKeyValues.title = e.title || e.Title || e.description || e.Description || e.summary || null;
+          exampleKeyValues.title =
+            e.title ||
+            e.Title ||
+            e.description ||
+            e.Description ||
+            e.summary ||
+            null;
         }
         if (exampleKeyValues.type === null) {
-          exampleKeyValues.type = e.type || e.Type || e.typeChar || e.type_char || e.eventType || null;
+          exampleKeyValues.type =
+            e.type ||
+            e.Type ||
+            e.typeChar ||
+            e.type_char ||
+            e.eventType ||
+            null;
         }
         if (exampleKeyValues.tablePkId === null) {
-          const rd = e.redirectDetails && typeof e.redirectDetails === 'object' ? e.redirectDetails : {};
-          exampleKeyValues.tablePkId = rd.jobId || e.tablePkId || e.table_pk_id || e.jobId || e.TablePkId || null;
+          const rd =
+            e.redirectDetails && typeof e.redirectDetails === "object"
+              ? e.redirectDetails
+              : {};
+          exampleKeyValues.tablePkId =
+            rd.jobId ||
+            e.tablePkId ||
+            e.table_pk_id ||
+            e.jobId ||
+            e.TablePkId ||
+            null;
         }
         if (exampleKeyValues.lockFlag === null) {
-          exampleKeyValues.lockFlag = e.lock_event || e.lockEvent || e.locked || e.isLocked || null;
+          exampleKeyValues.lockFlag =
+            e.lock_event || e.lockEvent || e.locked || e.isLocked || null;
         }
       }
 
@@ -1023,60 +1296,143 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const sampleEvents = filteredEvents.slice(0, limit);
       const sample = sampleEvents.map((e: any) => {
         // Extract all fields with fallbacks
-        const resourceId = e.resourceId || e.resource_id || e.userId || e.user_id || 
-          e.engineerId || e.engineer_id || e.ResourceId || e.UserId || null;
-        const start = e.start || e.Start || e.startDate || e.start_date || e.from || e.fromDate || null;
-        const end = e.end || e.End || e.endDate || e.end_date || e.to || e.toDate || null;
-        const title = e.title || e.Title || e.description || e.Description || e.summary || null;
-        const type = e.type || e.Type || e.typeChar || e.type_char || e.eventType || null;
+        const resourceId =
+          e.resourceId ||
+          e.resource_id ||
+          e.userId ||
+          e.user_id ||
+          e.engineerId ||
+          e.engineer_id ||
+          e.ResourceId ||
+          e.UserId ||
+          null;
+        const start =
+          e.start ||
+          e.Start ||
+          e.startDate ||
+          e.start_date ||
+          e.from ||
+          e.fromDate ||
+          null;
+        const end =
+          e.end || e.End || e.endDate || e.end_date || e.to || e.toDate || null;
+        const title =
+          e.title ||
+          e.Title ||
+          e.description ||
+          e.Description ||
+          e.summary ||
+          null;
+        const type =
+          e.type || e.Type || e.typeChar || e.type_char || e.eventType || null;
 
         // Extract nested data
-        const otherDetails = e.otherDetails && typeof e.otherDetails === 'object' && !Array.isArray(e.otherDetails)
-          ? e.otherDetails : {};
-        const redirectDetails = e.redirectDetails && typeof e.redirectDetails === 'object' && !Array.isArray(e.redirectDetails)
-          ? e.redirectDetails : {};
+        const otherDetails =
+          e.otherDetails &&
+          typeof e.otherDetails === "object" &&
+          !Array.isArray(e.otherDetails)
+            ? e.otherDetails
+            : {};
+        const redirectDetails =
+          e.redirectDetails &&
+          typeof e.redirectDetails === "object" &&
+          !Array.isArray(e.redirectDetails)
+            ? e.redirectDetails
+            : {};
 
-        const jobId = redirectDetails.jobId || e.tablePkId || e.table_pk_id || e.jobId || 
-          e.TablePkId || e.job_id || e.tablePkID || null;
+        const jobId =
+          redirectDetails.jobId ||
+          e.tablePkId ||
+          e.table_pk_id ||
+          e.jobId ||
+          e.TablePkId ||
+          e.job_id ||
+          e.tablePkID ||
+          null;
 
         // Locked status
         const lockValue = e.lock_event || e.lockEvent || e.locked || e.isLocked;
-        const locked = lockValue === 2 || lockValue === '2' || lockValue === true || lockValue === 'true';
+        const locked =
+          lockValue === 2 ||
+          lockValue === "2" ||
+          lockValue === true ||
+          lockValue === "true";
 
         // Customer fields present check - from otherDetails
         const customer_fields_present = {
-          firstName: Boolean(otherDetails.customerName || otherDetails.contactName || e.customerFirstName),
-          surname: Boolean(otherDetails.customerName || otherDetails.contactName || e.customerSurname),
-          address1: Boolean(otherDetails.addressline || otherDetails.addressline1 || e.addressLine1),
+          firstName: Boolean(
+            otherDetails.customerName ||
+              otherDetails.contactName ||
+              e.customerFirstName,
+          ),
+          surname: Boolean(
+            otherDetails.customerName ||
+              otherDetails.contactName ||
+              e.customerSurname,
+          ),
+          address1: Boolean(
+            otherDetails.addressline ||
+              otherDetails.addressline1 ||
+              e.addressLine1,
+          ),
           postcode: Boolean(otherDetails.postcode || e.postcode),
         };
 
         // Parts required - can only know from diary payload if explicitly present
-        const partsFromPayload = e.parts_required || e.partsRequired || e.hasParts;
-        const parts_required = partsFromPayload !== undefined 
-          ? { value: Boolean(partsFromPayload), source: 'diary_payload' }
-          : { unknown_from_diary_payload: true, note: 'Must call jobparts endpoint to determine' };
+        const partsFromPayload =
+          e.parts_required || e.partsRequired || e.hasParts;
+        const parts_required =
+          partsFromPayload !== undefined
+            ? { value: Boolean(partsFromPayload), source: "diary_payload" }
+            : {
+                unknown_from_diary_payload: true,
+                note: "Must call jobparts endpoint to determine",
+              };
 
         // Job skills - search nested objects but never fall back to title/description
         let job_skills: string | null = null;
-        const skillId = otherDetails.skillId || otherDetails.skill_id || e.skillId || e.skill_id || 
-          e.selectedSkill || e.selectedSkillId || redirectDetails.skillId;
+        const skillId =
+          otherDetails.skillId ||
+          otherDetails.skill_id ||
+          e.skillId ||
+          e.skill_id ||
+          e.selectedSkill ||
+          e.selectedSkillId ||
+          redirectDetails.skillId;
         if (skillId) {
           job_skills = String(skillId);
         }
 
         // Reasons why this event might be missing from pipeline output
         const whyThisEventMightBeMissing: string[] = [];
-        if (!resourceId) whyThisEventMightBeMissing.push("missing engineer/resource id");
-        if (!start || !end) whyThisEventMightBeMissing.push("missing start/end");
-        
+        if (!resourceId)
+          whyThisEventMightBeMissing.push("missing engineer/resource id");
+        if (!start || !end)
+          whyThisEventMightBeMissing.push("missing start/end");
+
         const typeChar = e.typeChar || e.type_char || e.typechar;
-        const isJobLike = typeChar === 'j' || typeChar === 'J' || Number(typeChar) === 1 ||
-          type === 'job' || type === 'Job' || type === 1;
-        if (isJobLike && !jobId) whyThisEventMightBeMissing.push("jobId missing so job enrichment can't run");
-        if (!otherDetails.postcode && !e.postcode) whyThisEventMightBeMissing.push("postcode not present in diary payload");
-        if (!customer_fields_present.firstName && !customer_fields_present.surname) {
-          whyThisEventMightBeMissing.push("customer name not present in diary payload");
+        const isJobLike =
+          typeChar === "j" ||
+          typeChar === "J" ||
+          Number(typeChar) === 1 ||
+          type === "job" ||
+          type === "Job" ||
+          type === 1;
+        if (isJobLike && !jobId)
+          whyThisEventMightBeMissing.push(
+            "jobId missing so job enrichment can't run",
+          );
+        if (!otherDetails.postcode && !e.postcode)
+          whyThisEventMightBeMissing.push(
+            "postcode not present in diary payload",
+          );
+        if (
+          !customer_fields_present.firstName &&
+          !customer_fields_present.surname
+        ) {
+          whyThisEventMightBeMissing.push(
+            "customer name not present in diary payload",
+          );
         }
 
         const sampleItem: any = {
@@ -1097,9 +1453,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         // Include raw payload if requested (truncated to ~10KB)
         if (includeRaw) {
           const rawStr = JSON.stringify(e);
-          sampleItem.raw = rawStr.length > 10000 
-            ? JSON.parse(rawStr.slice(0, 10000) + '...[TRUNCATED]"}') 
-            : e;
+          sampleItem.raw =
+            rawStr.length > 10000
+              ? JSON.parse(rawStr.slice(0, 10000) + '...[TRUNCATED]"}')
+              : e;
         }
 
         return sampleItem;
@@ -1125,83 +1482,121 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       const diaryEventId = Number(req.params.diaryEventId);
       if (!diaryEventId || isNaN(diaryEventId)) {
         res.status(400).json({ error: "Valid diaryEventId required" });
         return;
       }
-      
+
       // Fetch skills lookup
-      const skills = await client.listAll('skills');
+      const skills = await client.listAll("skills");
       const skillIdToName = new Map<number, string>();
       for (const skill of skills) {
         const id = skill.id || skill.ID;
-        const name = skill.description || skill.Description || skill.name || skill.Name;
+        const name =
+          skill.description || skill.Description || skill.name || skill.Name;
         if (id && name) {
           skillIdToName.set(Number(id), String(name));
         }
       }
-      
+
       // Fetch diary events for a range that should include this event
       const today = new Date();
-      const fromDate = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      const toDate = new Date(today.getTime() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      
-      const events = await client.listAll('diaryevents', {
+      const fromDate = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split("T")[0];
+      const toDate = new Date(today.getTime() + 90 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split("T")[0];
+
+      const events = await client.listAll("diaryevents", {
         fromdate: fromDate,
         todate: toDate,
         basicinfo: 0,
         tabletype: 0,
       });
-      
-      const targetEvent = events.find((e: any) => Number(e.id) === diaryEventId);
+
+      const targetEvent = events.find(
+        (e: any) => Number(e.id) === diaryEventId,
+      );
       if (!targetEvent) {
-        res.json({ 
-          success: false, 
+        res.json({
+          success: false,
           error: `Diary event ${diaryEventId} not found in range ${fromDate} to ${toDate}`,
           eventsChecked: events.length,
         });
         return;
       }
-      
+
       // Deep search for any skill-related keys
       const skillRelatedKeys: Record<string, any> = {};
-      const searchForSkillKeys = (obj: any, prefix = '') => {
-        if (!obj || typeof obj !== 'object') return;
+      const searchForSkillKeys = (obj: any, prefix = "") => {
+        if (!obj || typeof obj !== "object") return;
         for (const [key, value] of Object.entries(obj)) {
           const fullKey = prefix ? `${prefix}.${key}` : key;
-          if (key.toLowerCase().includes('skill') || key.toLowerCase().includes('selected')) {
+          if (
+            key.toLowerCase().includes("skill") ||
+            key.toLowerCase().includes("selected")
+          ) {
             skillRelatedKeys[fullKey] = value;
           }
-          if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+          if (
+            typeof value === "object" &&
+            value !== null &&
+            !Array.isArray(value)
+          ) {
             searchForSkillKeys(value, fullKey);
           }
         }
       };
       searchForSkillKeys(targetEvent);
-      
+
       // Try to resolve skill
       const otherDetails = targetEvent.otherDetails || {};
       const redirectDetails = targetEvent.redirectDetails || {};
-      
+
       const skillIdCandidates = [
-        { source: 'event.selectedSkill', value: targetEvent.selectedSkill || targetEvent.selectedskill || targetEvent.SelectedSkill },
-        { source: 'event.skillId', value: targetEvent.skillId || targetEvent.skill_id || targetEvent.SkillId },
-        { source: 'otherDetails.selectedSkill', value: otherDetails.selectedSkill || otherDetails.selectedskill },
-        { source: 'otherDetails.skillId', value: otherDetails.skillId || otherDetails.skill_id },
-        { source: 'otherDetails.skillName', value: otherDetails.skillName },
-        { source: 'redirectDetails.selectedSkill', value: redirectDetails.selectedSkill },
-        { source: 'redirectDetails.skillId', value: redirectDetails.skillId },
+        {
+          source: "event.selectedSkill",
+          value:
+            targetEvent.selectedSkill ||
+            targetEvent.selectedskill ||
+            targetEvent.SelectedSkill,
+        },
+        {
+          source: "event.skillId",
+          value:
+            targetEvent.skillId || targetEvent.skill_id || targetEvent.SkillId,
+        },
+        {
+          source: "otherDetails.selectedSkill",
+          value: otherDetails.selectedSkill || otherDetails.selectedskill,
+        },
+        {
+          source: "otherDetails.skillId",
+          value: otherDetails.skillId || otherDetails.skill_id,
+        },
+        { source: "otherDetails.skillName", value: otherDetails.skillName },
+        {
+          source: "redirectDetails.selectedSkill",
+          value: redirectDetails.selectedSkill,
+        },
+        { source: "redirectDetails.skillId", value: redirectDetails.skillId },
       ];
-      
+
       let resolvedSkillId: number | null = null;
       let resolvedSkillName: string | null = null;
       let resolvedFrom: string | null = null;
-      
+
       for (const { source, value } of skillIdCandidates) {
-        if (value !== undefined && value !== null && value !== '' && value !== 0) {
-          if (typeof value === 'string' && isNaN(Number(value))) {
+        if (
+          value !== undefined &&
+          value !== null &&
+          value !== "" &&
+          value !== 0
+        ) {
+          if (typeof value === "string" && isNaN(Number(value))) {
             resolvedSkillName = value;
             resolvedFrom = source;
           } else {
@@ -1212,25 +1607,33 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           break;
         }
       }
-      
+
       res.json({
         success: true,
         diaryEventId,
         eventType: targetEvent.type || targetEvent.typeChar,
         title: targetEvent.title,
         description: targetEvent.title, // Note: title IS the description in Commusoft
-        skillRelatedKeysFound: Object.keys(skillRelatedKeys).length > 0 ? skillRelatedKeys : 'NONE - No skill fields in API response',
-        skillIdCandidatesChecked: skillIdCandidates.map(c => ({ ...c, value: c.value ?? null })),
+        skillRelatedKeysFound:
+          Object.keys(skillRelatedKeys).length > 0
+            ? skillRelatedKeys
+            : "NONE - No skill fields in API response",
+        skillIdCandidatesChecked: skillIdCandidates.map((c) => ({
+          ...c,
+          value: c.value ?? null,
+        })),
         resolution: {
           resolvedFrom,
           skillId: resolvedSkillId,
           skillName: resolvedSkillName,
           job_skills: resolvedSkillName || null, // This is what would be stored
         },
-        conclusion: resolvedSkillName 
+        conclusion: resolvedSkillName
           ? `Skill resolved: "${resolvedSkillName}" from ${resolvedFrom}`
-          : 'NO SKILL FOUND - Commusoft API does not expose selectedSkill in diary events. job_skills will be NULL.',
-        availableSkills: Array.from(skillIdToName.entries()).slice(0, 10).map(([id, name]) => ({ id, name })),
+          : "NO SKILL FOUND - Commusoft API does not expose selectedSkill in diary events. job_skills will be NULL.",
+        availableSkills: Array.from(skillIdToName.entries())
+          .slice(0, 10)
+          .map(([id, name]) => ({ id, name })),
         rawEventKeys: Object.keys(targetEvent),
       });
     } catch (e: any) {
@@ -1244,64 +1647,70 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       // Date range from query params or default to 7 days
-      const fromDate = req.query.from as string || new Date().toISOString().split('T')[0];
-      const toDateDefault = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      const toDate = req.query.to as string || toDateDefault;
-      const limit = parseInt(req.query.limit as string || '5', 10);
-      
+      const fromDate =
+        (req.query.from as string) || new Date().toISOString().split("T")[0];
+      const toDateDefault = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split("T")[0];
+      const toDate = (req.query.to as string) || toDateDefault;
+      const limit = parseInt((req.query.limit as string) || "5", 10);
+
       // Fetch diary events
-      const events = await client.listAll('diaryevents', {
+      const events = await client.listAll("diaryevents", {
         fromdate: fromDate,
         todate: toDate,
         basicinfo: 0,
         tabletype: 0,
       });
-      
+
       // Fetch users for name lookup
-      const users = await client.listAll('users');
+      const users = await client.listAll("users");
       const userMap = new Map<number, { name: string; surname: string }>();
       for (const u of users) {
         const id = Number(u.id || u.ID);
         if (id) {
           userMap.set(id, {
-            name: u.Name || u.name || '',
-            surname: u.Surname || u.surname || '',
+            name: u.Name || u.name || "",
+            surname: u.Surname || u.surname || "",
           });
         }
       }
-      
+
       // Count by type
       const countsByType: Record<string, number> = {};
       for (const event of events) {
-        const type = event.type || event.typeChar || 'unknown';
+        const type = event.type || event.typeChar || "unknown";
         countsByType[type] = (countsByType[type] || 0) + 1;
       }
-      
+
       // Count by engineer
-      const countsByEngineer: Record<number, { name: string; count: number }> = {};
+      const countsByEngineer: Record<number, { name: string; count: number }> =
+        {};
       for (const event of events) {
         const engineerId = Number(event.resourceId || event.userId || 0);
         if (engineerId > 0) {
           if (!countsByEngineer[engineerId]) {
             const user = userMap.get(engineerId);
-            countsByEngineer[engineerId] = { 
-              name: user ? `${user.name} ${user.surname}`.trim() : `Engineer ${engineerId}`,
-              count: 0 
+            countsByEngineer[engineerId] = {
+              name: user
+                ? `${user.name} ${user.surname}`.trim()
+                : `Engineer ${engineerId}`,
+              count: 0,
             };
           }
           countsByEngineer[engineerId].count++;
         }
       }
-      
+
       // Sample events with resolved mapping
       const sampleEvents = events.slice(0, limit).map((event: any) => {
         const engineerId = Number(event.resourceId || event.userId || 0);
         const user = userMap.get(engineerId);
         const otherDetails = event.otherDetails || {};
         const redirectDetails = event.redirectDetails || {};
-        
+
         return {
           raw: {
             id: event.id,
@@ -1319,18 +1728,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             from_datetime: event.start,
             to_datetime: event.end,
             engineer_id: engineerId,
-            engineer_name: user?.name || '',
-            engineer_surname: user?.surname || '',
+            engineer_name: user?.name || "",
+            engineer_surname: user?.surname || "",
             description: event.title,
-            event_type: event.type === 'job' || event.typeChar === 'j' ? 1 : 0,
+            event_type: event.type === "job" || event.typeChar === "j" ? 1 : 0,
             table_pk_id: Number(redirectDetails.jobId) || null,
-            customer_name: otherDetails.customerName || otherDetails.contactName || null,
+            customer_name:
+              otherDetails.customerName || otherDetails.contactName || null,
             customer_postcode: otherDetails.postcode || null,
-            locked: event.lock_event === 2 || event.type !== 'job',
+            locked: event.lock_event === 2 || event.type !== "job",
           },
         };
       });
-      
+
       res.json({
         success: true,
         dateRange: { from: fromDate, to: toDate },
@@ -1341,8 +1751,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         },
         sampleEvents,
         notes: {
-          usage: 'GET /api/debug/diaryevents?from=YYYY-MM-DD&to=YYYY-MM-DD&limit=N',
-          defaults: 'from=today, to=today+7days, limit=5',
+          usage:
+            "GET /api/debug/diaryevents?from=YYYY-MM-DD&to=YYYY-MM-DD&limit=N",
+          defaults: "from=today, to=today+7days, limit=5",
         },
       });
     } catch (e: any) {
@@ -1358,7 +1769,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const hasCommusoftUserToken = Boolean(process.env.COMMUSOFT_USER_TOKEN);
     const hasCommusoftPassword = Boolean(process.env.COMMUSOFT_PASSWORD);
     const hasCommusoftAuth =
-      hasCommusoftToken || (hasCommusoftApiToken && hasCommusoftUserToken) || (hasCommusoftApiToken && hasCommusoftPassword);
+      hasCommusoftToken ||
+      (hasCommusoftApiToken && hasCommusoftUserToken) ||
+      (hasCommusoftApiToken && hasCommusoftPassword);
     res.json({
       settings,
       secrets: {
@@ -1403,18 +1816,42 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      const { generateEndpointCandidates } = await import("./lib/commusoftEndpointDiscovery");
+      const { generateEndpointCandidates } = await import(
+        "./lib/commusoftEndpointDiscovery"
+      );
 
-      const configured = String(settings.commusoft.endpoints.users || "Users").trim();
+      const configured = String(
+        settings.commusoft.endpoints.users || "Users",
+      ).trim();
       const candidates = generateEndpointCandidates(configured, [
-        "Users", "users", "User", "user", 
-        "Engineers", "engineers", "Engineer", "engineer",
-        "Staff", "staff", "Employees", "employees",
-        "DiaryUsers", "diary-users", "diary_users",
-        "Resources", "resources", "Resource", "resource",
+        "Users",
+        "users",
+        "User",
+        "user",
+        "Engineers",
+        "engineers",
+        "Engineer",
+        "engineer",
+        "Staff",
+        "staff",
+        "Employees",
+        "employees",
+        "DiaryUsers",
+        "diary-users",
+        "diary_users",
+        "Resources",
+        "resources",
+        "Resource",
+        "resource",
       ]);
 
-      const attempts: Array<{ endpoint: string; ok: boolean; sampleCount?: number; headers?: string[]; error?: string }> = [];
+      const attempts: Array<{
+        endpoint: string;
+        ok: boolean;
+        sampleCount?: number;
+        headers?: string[];
+        error?: string;
+      }> = [];
       for (const endpoint of candidates.slice(0, 40)) {
         try {
           const rows = await client.list(endpoint, { limit: 1 });
@@ -1431,18 +1868,26 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             baseUrlConfigured: settings.commusoft.baseUrl,
             baseUrlUsed: client.getResolvedBaseUrl(),
             headers: rows[0] ? Object.keys(rows[0]) : [],
-            note: endpoint !== configured ? `Configured Users endpoint '${configured}' failed, but '${endpoint}' succeeded.` : undefined,
+            note:
+              endpoint !== configured
+                ? `Configured Users endpoint '${configured}' failed, but '${endpoint}' succeeded.`
+                : undefined,
             attempts,
           });
           return;
         } catch (e: any) {
-          attempts.push({ endpoint, ok: false, error: e?.message?.slice(0, 200) || String(e).slice(0, 200) });
+          attempts.push({
+            endpoint,
+            ok: false,
+            error: e?.message?.slice(0, 200) || String(e).slice(0, 200),
+          });
         }
       }
 
       res.status(400).json({
         success: false,
-        error: "Could not fetch any records from Commusoft. Check Base URL, auth mode and endpoints.",
+        error:
+          "Could not fetch any records from Commusoft. Check Base URL, auth mode and endpoints.",
         triedEndpoints: candidates.slice(0, 40),
         attempts,
       });
@@ -1463,7 +1908,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       const rows = await client.list(endpoint, { limit: Number(limit) });
       res.json({
         success: true,
@@ -1473,7 +1918,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         sample: rows.slice(0, 3),
       });
     } catch (e: any) {
-      res.status(400).json({ success: false, endpoint: req.body?.endpoint, error: e?.message || String(e) });
+      res.status(400).json({
+        success: false,
+        endpoint: req.body?.endpoint,
+        error: e?.message || String(e),
+      });
     }
   });
 
@@ -1499,18 +1948,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return;
     }
 
-
-    // Enforce 30-minute boundaries for publishQueue schedule (customisable in 30-min intervals)
+    // Enforce 5-minute or 30-minute boundaries for publishQueue schedule
     if (id === "publishQueue") {
       const parts = String(cron).trim().split(/\s+/);
       if (parts.length !== 5) {
-        res.status(400).json({ error: "Invalid cron expression. Expected 5-part cron: m h dom mon dow" });
+        res.status(400).json({
+          error:
+            "Invalid cron expression. Expected 5-part cron: m h dom mon dow",
+        });
         return;
       }
       const minute = parts[0];
-      const ok = minute === "0" || minute === "30" || minute === "*/30" || minute === "0,30" || minute === "30,0";
+      const ok =
+        minute === "*/5" ||
+        minute === "0" ||
+        minute === "30" ||
+        minute === "*/30" ||
+        minute === "0,30" ||
+        minute === "30,0";
       if (!ok) {
-        res.status(400).json({ error: "publishQueue schedule must run on 30-minute boundaries. Use minute field 0, 30, 0,30 or */30." });
+        res.status(400).json({
+          error:
+            "publishQueue schedule must run on 5-minute or 30-minute boundaries. Use minute field */5, 0, 30, 0,30 or */30.",
+        });
         return;
       }
     }
@@ -1542,7 +2002,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const { fromDate, toDate, previewLimit } = req.body || {};
 
     try {
-      const result = await previewPipeline(id, settings, { fromDate, toDate, previewLimit });
+      const result = await previewPipeline(id, settings, {
+        fromDate,
+        toDate,
+        previewLimit,
+      });
       res.json(result);
     } catch (e: any) {
       res.status(500).json({ error: e?.message || String(e) });
@@ -1629,41 +2093,52 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // Pipeline Documentation - API specification for Commusoft integration
-          app.get("/api/pipelines/:id/documentation", async (req, res) => {
-            const id = req.params.id;
-            const format = String(req.query.format || 'json').toLowerCase();
-            const settings = await loadSettings();
-            assertBigQueryOverridesAllowed(
-              { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
-              "Routes.pipelineDocumentation",
-            );
+  app.get("/api/pipelines/:id/documentation", async (req, res) => {
+    const id = req.params.id;
+    const format = String(req.query.format || "json").toLowerCase();
+    const settings = await loadSettings();
+    assertBigQueryOverridesAllowed(
+      {
+        projectId: settings.bigquery?.projectId,
+        datasetId: settings.bigquery?.datasetId,
+      },
+      "Routes.pipelineDocumentation",
+    );
 
-            const projectId = BIGQUERY_PROJECT_ID;
-            const datasetId = BIGQUERY_DATASET_ID;
-    
+    const projectId = BIGQUERY_PROJECT_ID;
+    const datasetId = BIGQUERY_DATASET_ID;
+
     try {
       let doc;
-      
-      if (id === 'engineer-schedule' || id === 'engineers') {
+
+      if (id === "engineer-schedule" || id === "engineers") {
         doc = generateEngineerScheduleDocumentation(projectId, datasetId);
-      } else if (id === 'users-shifts') {
+      } else if (id === "users-shifts") {
         doc = generateUsersShiftsDocumentation(projectId, datasetId);
       } else {
-        res.status(404).json({ error: `Unknown pipeline: ${id}. Available: engineer-schedule, users-shifts` });
+        res.status(404).json({
+          error: `Unknown pipeline: ${id}. Available: engineer-schedule, users-shifts`,
+        });
         return;
       }
-      
-      if (format === 'pdf') {
+
+      if (format === "pdf") {
         const pdfBuffer = await generateDocumentationPDF(doc);
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="keystone-${id}-specification.pdf"`);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="keystone-${id}-specification.pdf"`,
+        );
         res.send(pdfBuffer);
-      } else if (format === 'html') {
-        res.setHeader('Content-Type', 'text/html');
+      } else if (format === "html") {
+        res.setHeader("Content-Type", "text/html");
         res.send(formatDocumentationAsHTML(doc));
-      } else if (format === 'markdown' || format === 'md') {
-        res.setHeader('Content-Type', 'text/markdown');
-        res.setHeader('Content-Disposition', `attachment; filename="keystone-${id}-specification.md"`);
+      } else if (format === "markdown" || format === "md") {
+        res.setHeader("Content-Type", "text/markdown");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="keystone-${id}-specification.md"`,
+        );
         res.send(formatDocumentationAsMarkdown(doc));
       } else {
         res.json(doc);
@@ -1674,30 +2149,35 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // List all available pipeline documentation
-          app.get("/api/documentation", async (req, res) => {
-            const settings = await loadSettings();
-            assertBigQueryOverridesAllowed(
-              { projectId: settings.bigquery?.projectId, datasetId: settings.bigquery?.datasetId },
-              "Routes.documentationIndex",
-            );
-            const projectId = BIGQUERY_PROJECT_ID;
-            const datasetId = BIGQUERY_DATASET_ID;
-            
-            res.json({
-              provider: 'Keystone',
-      version: '1.0.0',
+  app.get("/api/documentation", async (req, res) => {
+    const settings = await loadSettings();
+    assertBigQueryOverridesAllowed(
+      {
+        projectId: settings.bigquery?.projectId,
+        datasetId: settings.bigquery?.datasetId,
+      },
+      "Routes.documentationIndex",
+    );
+    const projectId = BIGQUERY_PROJECT_ID;
+    const datasetId = BIGQUERY_DATASET_ID;
+
+    res.json({
+      provider: "Keystone",
+      version: "1.0.0",
       pipelines: [
         {
-          id: 'engineer-schedule',
-          name: 'Engineer Schedule',
-          description: 'Diary events with job assignments, engineer allocations, customer information, and skill mappings',
+          id: "engineer-schedule",
+          name: "Engineer Schedule",
+          description:
+            "Diary events with job assignments, engineer allocations, customer information, and skill mappings",
           documentationUrl: `/api/pipelines/engineer-schedule/documentation`,
           markdownUrl: `/api/pipelines/engineer-schedule/documentation?format=markdown`,
         },
         {
-          id: 'users-shifts',
-          name: 'Users & Shifts',
-          description: 'Active employees with shift patterns, skills, and contact details',
+          id: "users-shifts",
+          name: "Users & Shifts",
+          description:
+            "Active employees with shift patterns, skills, and contact details",
           documentationUrl: `/api/pipelines/users-shifts/documentation`,
           markdownUrl: `/api/pipelines/users-shifts/documentation?format=markdown`,
         },
@@ -1705,7 +2185,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       bigQueryDestination: {
         project: projectId,
         dataset: datasetId,
-        location: 'EU',
+        location: "EU",
       },
     });
   });
@@ -1764,7 +2244,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           status: "failed",
           error: e?.message || String(e),
         });
-        triggered.push({ pipelineId: p.id, runId, status: "failed", error: e?.message || String(e) });
+        triggered.push({
+          pipelineId: p.id,
+          runId,
+          status: "failed",
+          error: e?.message || String(e),
+        });
       } finally {
         pipelineLocks.set(p.id, false);
       }
@@ -1773,8 +2258,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ triggered });
   });
 
-  const { generateEngineerScheduleReport, generateUsersShiftsReport, exportReportToBigQuery } = await import("./lib/reports");
-  const { syncCommusoftUsersFromAPI } = await import("./lib/syncCommusoftUsers");
+  const {
+    generateEngineerScheduleReport,
+    generateUsersShiftsReport,
+    exportReportToBigQuery,
+  } = await import("./lib/reports");
+  const { syncCommusoftUsersFromAPI } = await import(
+    "./lib/syncCommusoftUsers"
+  );
   const { getCommusoftClient } = await import("./pipelines");
 
   app.post("/api/sync/users", async (_req, res) => {
@@ -1795,17 +2286,26 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { dataAlerts } = await import("@shared/schema");
       const { db } = await import("./storage");
       const { desc, eq } = await import("drizzle-orm");
-      
-      const status = req.query.status as string || 'pending';
+
+      const status = (req.query.status as string) || "pending";
       const limit = Math.min(100, Number(req.query.limit) || 50);
-      
+
       let alerts;
-      if (status === 'all') {
-        alerts = await db.select().from(dataAlerts).orderBy(desc(dataAlerts.createdAt)).limit(limit);
+      if (status === "all") {
+        alerts = await db
+          .select()
+          .from(dataAlerts)
+          .orderBy(desc(dataAlerts.createdAt))
+          .limit(limit);
       } else {
-        alerts = await db.select().from(dataAlerts).where(eq(dataAlerts.status, status)).orderBy(desc(dataAlerts.createdAt)).limit(limit);
+        alerts = await db
+          .select()
+          .from(dataAlerts)
+          .where(eq(dataAlerts.status, status))
+          .orderBy(desc(dataAlerts.createdAt))
+          .limit(limit);
       }
-      
+
       res.json({ alerts });
     } catch (e: any) {
       console.error("[Alerts] Error:", e);
@@ -1818,12 +2318,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { dataAlerts } = await import("@shared/schema");
       const { db } = await import("./storage");
       const { eq } = await import("drizzle-orm");
-      
+
       const alertId = req.params.id;
-      await db.update(dataAlerts)
-        .set({ status: 'resolved', resolvedAt: new Date() })
+      await db
+        .update(dataAlerts)
+        .set({ status: "resolved", resolvedAt: new Date() })
         .where(eq(dataAlerts.id, alertId));
-      
+
       res.json({ success: true });
     } catch (e: any) {
       console.error("[Alerts] Error resolving:", e);
@@ -1835,14 +2336,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const settings = await loadSettings();
       const client = await getCommusoftClient(settings);
-      const { deepDiscoverPostcodes } = await import("./lib/deepEndpointDiscovery");
+      const { deepDiscoverPostcodes } = await import(
+        "./lib/deepEndpointDiscovery"
+      );
       const results = await deepDiscoverPostcodes(settings, client);
-      const withPostcodes = results.filter(r => r.postcodeFields.length > 0);
-      res.json({ 
-        success: true, 
+      const withPostcodes = results.filter((r) => r.postcodeFields.length > 0);
+      res.json({
+        success: true,
         totalChecked: results.length,
         endpointsWithPostcodes: withPostcodes,
-        allResults: results 
+        allResults: results,
       });
     } catch (e: any) {
       console.error("[PostcodeDiscovery] Error:", e);
@@ -1856,42 +2359,59 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { db } = await import("./storage");
       const { commusoftUsers } = await import("@shared/schema");
       const { eq, isNull, and } = await import("drizzle-orm");
-      
-      const missingPostcodes = await db.select()
+
+      const missingPostcodes = await db
+        .select()
         .from(commusoftUsers)
-        .where(and(
-          eq(commusoftUsers.appearOnDiary, true),
-          isNull(commusoftUsers.postcode)
-        ));
-      
-      const results: Array<{id: number; name: string; address: string; postcode: string | null}> = [];
-      
+        .where(
+          and(
+            eq(commusoftUsers.appearOnDiary, true),
+            isNull(commusoftUsers.postcode),
+          ),
+        );
+
+      const results: Array<{
+        id: number;
+        name: string;
+        address: string;
+        postcode: string | null;
+      }> = [];
+
       for (const user of missingPostcodes) {
         if (!user.addressLine1 || !user.town) continue;
-        
-        console.log(`[FillPostcodes] Looking up postcode for ${user.name} ${user.surname}: ${user.addressLine1}, ${user.town}`);
-        const postcode = await lookupPostcode(user.addressLine1, user.town, user.county);
-        
+
+        console.log(
+          `[FillPostcodes] Looking up postcode for ${user.name} ${user.surname}: ${user.addressLine1}, ${user.town}`,
+        );
+        const postcode = await lookupPostcode(
+          user.addressLine1,
+          user.town,
+          user.county,
+        );
+
         if (postcode) {
-          await db.update(commusoftUsers)
+          await db
+            .update(commusoftUsers)
             .set({ postcode, updatedAt: new Date() })
             .where(eq(commusoftUsers.id, user.id));
-          
-          console.log(`[FillPostcodes] Updated ${user.name} ${user.surname} with postcode ${postcode}`);
+
+          console.log(
+            `[FillPostcodes] Updated ${user.name} ${user.surname} with postcode ${postcode}`,
+          );
         }
-        
+
         results.push({
           id: user.id,
           name: `${user.name} ${user.surname}`,
           address: `${user.addressLine1}, ${user.town}`,
-          postcode
+          postcode,
         });
       }
-      
-      res.json({ 
-        success: true, 
+
+      res.json({
+        success: true,
         processed: results.length,
-        results 
+        results,
       });
     } catch (e: any) {
       console.error("[FillPostcodes] Error:", e);
@@ -1902,7 +2422,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/reports/engineer-schedule", async (req, res) => {
     try {
       const data = await generateEngineerScheduleReport();
-      res.json({ success: true, rowCount: data.length, data: data.slice(0, 100) });
+      res.json({
+        success: true,
+        rowCount: data.length,
+        data: data.slice(0, 100),
+      });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || String(e) });
     }
@@ -1939,7 +2463,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         settings: settings.twoWaySync || {
           enabled: false,
           safetyLock: true,
-          diaryEvents: { enabled: false, syncBackTimes: false, syncBackEngineer: false },
+          diaryEvents: {
+            enabled: false,
+            syncBackTimes: false,
+            syncBackEngineer: false,
+          },
         },
       });
     } catch (e: any) {
@@ -1956,7 +2484,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return;
       }
       const client = await getCommusoftClient(settings);
-      const result = await runTwoWaySync(settings, bq, client, { dryRun: true });
+      const result = await runTwoWaySync(settings, bq, client, {
+        dryRun: true,
+      });
       res.json(result);
     } catch (e: any) {
       console.error("[TwoWaySync] Preview error:", e);
@@ -1967,7 +2497,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post("/api/two-way-sync/run", async (req, res) => {
     try {
       const settings = await loadSettings();
-      
+
       // Double-check safety lock
       const status = getTwoWaySyncStatus(settings);
       if (!status.canSync) {
@@ -1984,7 +2514,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return;
       }
       const client = await getCommusoftClient(settings);
-      const result = await runTwoWaySync(settings, bq, client, { dryRun: false });
+      const result = await runTwoWaySync(settings, bq, client, {
+        dryRun: false,
+      });
       res.json(result);
     } catch (e: any) {
       console.error("[TwoWaySync] Run error:", e);
@@ -1996,14 +2528,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { enabled, safetyLock, diaryEvents } = req.body || {};
       const settings = await loadSettings();
-      
+
       const newTwoWaySettings = {
-        enabled: enabled !== undefined ? Boolean(enabled) : (settings.twoWaySync?.enabled || false),
-        safetyLock: safetyLock !== undefined ? Boolean(safetyLock) : (settings.twoWaySync?.safetyLock ?? true),
+        enabled:
+          enabled !== undefined
+            ? Boolean(enabled)
+            : settings.twoWaySync?.enabled || false,
+        safetyLock:
+          safetyLock !== undefined
+            ? Boolean(safetyLock)
+            : (settings.twoWaySync?.safetyLock ?? true),
         diaryEvents: {
-          enabled: diaryEvents?.enabled !== undefined ? Boolean(diaryEvents.enabled) : (settings.twoWaySync?.diaryEvents?.enabled || false),
-          syncBackTimes: diaryEvents?.syncBackTimes !== undefined ? Boolean(diaryEvents.syncBackTimes) : (settings.twoWaySync?.diaryEvents?.syncBackTimes || false),
-          syncBackEngineer: diaryEvents?.syncBackEngineer !== undefined ? Boolean(diaryEvents.syncBackEngineer) : (settings.twoWaySync?.diaryEvents?.syncBackEngineer || false),
+          enabled:
+            diaryEvents?.enabled !== undefined
+              ? Boolean(diaryEvents.enabled)
+              : settings.twoWaySync?.diaryEvents?.enabled || false,
+          syncBackTimes:
+            diaryEvents?.syncBackTimes !== undefined
+              ? Boolean(diaryEvents.syncBackTimes)
+              : settings.twoWaySync?.diaryEvents?.syncBackTimes || false,
+          syncBackEngineer:
+            diaryEvents?.syncBackEngineer !== undefined
+              ? Boolean(diaryEvents.syncBackEngineer)
+              : settings.twoWaySync?.diaryEvents?.syncBackEngineer || false,
         },
       };
 
@@ -2028,38 +2575,54 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
-      const users = await client.listAll('users');
-      
+
+      const users = await client.listAll("users");
+
       const getAny = (obj: any, keys: string[]) => {
         for (const k of keys) {
-          if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== '') return obj[k];
+          if (obj && obj[k] !== undefined && obj[k] !== null && obj[k] !== "")
+            return obj[k];
         }
         return null;
       };
       const asBool = (v: any): boolean => {
-        if (typeof v === 'boolean') return v;
-        if (typeof v === 'number') return v === 1;
-        if (typeof v === 'string') return v === '1' || v.toLowerCase() === 'true' || v.toLowerCase() === 'yes';
+        if (typeof v === "boolean") return v;
+        if (typeof v === "number") return v === 1;
+        if (typeof v === "string")
+          return (
+            v === "1" || v.toLowerCase() === "true" || v.toLowerCase() === "yes"
+          );
         return false;
       };
-      
+
       const engineers = users
         .filter((u: any) => {
-          const appear = asBool(getAny(u, ["AppearOnDiary", "Appear_On_Diary", "appearOnDiary", "appearondiary"]));
+          const appear = asBool(
+            getAny(u, [
+              "AppearOnDiary",
+              "Appear_On_Diary",
+              "appearOnDiary",
+              "appearondiary",
+            ]),
+          );
           const suspended = asBool(getAny(u, ["Suspended", "suspended"]));
           const deleted = asBool(getAny(u, ["Deleted", "deleted"]));
           return appear && !suspended && !deleted;
         })
         .map((u: any) => ({
           id: Number(getAny(u, ["ID", "Id", "id", "UserID", "UserId"]) || 0),
-          name: `${getAny(u, ["Name", "FirstName", "First_Name", "name", "firstname"]) || ''} ${getAny(u, ["Surname", "LastName", "Last_Name", "surname", "lastname"]) || ''}`.trim() || `Engineer ${u.id}`,
+          name:
+            `${getAny(u, ["Name", "FirstName", "First_Name", "name", "firstname"]) || ""} ${getAny(u, ["Surname", "LastName", "Last_Name", "surname", "lastname"]) || ""}`.trim() ||
+            `Engineer ${u.id}`,
         }))
         .filter((e: any) => e.id && e.name);
-      
+
       res.json(engineers);
     } catch (e: any) {
-      console.warn("[2WayTest] Engineers fetch error, attempting CSV fallback:", e?.message || e);
+      console.warn(
+        "[2WayTest] Engineers fetch error, attempting CSV fallback:",
+        e?.message || e,
+      );
       const fallback = loadEngineersFromCsvFallback();
       if (fallback.length > 0) {
         return res.json(fallback);
@@ -2079,43 +2642,77 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       const today = new Date();
-      const fromDate = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      const toDate = new Date(today.getTime() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      
-      const events = await client.listAll('diaryevents', {
+      const fromDate = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split("T")[0];
+      const toDate = new Date(today.getTime() + 90 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split("T")[0];
+
+      const events = await client.listAll("diaryevents", {
         fromdate: fromDate,
         todate: toDate,
         basicinfo: 0,
         tabletype: 0,
       });
-      
+
       const matchingEvent = events.find((e: any) => {
-        const redirectDetails = e.redirectDetails && typeof e.redirectDetails === 'object' ? e.redirectDetails : {};
-        const eventJobId = redirectDetails.jobId || e.tablePkId || e.table_pk_id || e.jobId || e.TablePkId;
+        const redirectDetails =
+          e.redirectDetails && typeof e.redirectDetails === "object"
+            ? e.redirectDetails
+            : {};
+        const eventJobId =
+          redirectDetails.jobId ||
+          e.tablePkId ||
+          e.table_pk_id ||
+          e.jobId ||
+          e.TablePkId;
         return Number(eventJobId) === jobId;
       });
-      
+
       if (!matchingEvent) {
-        res.status(404).json({ error: `No diary event found for job ${jobId} in date range ${fromDate} to ${toDate}` });
+        res.status(404).json({
+          error: `No diary event found for job ${jobId} in date range ${fromDate} to ${toDate}`,
+        });
         return;
       }
-      
-      const users = await client.listAll('users');
-      const resourceId = matchingEvent.resourceId || matchingEvent.resource_id || matchingEvent.userId || matchingEvent.user_id;
-      const engineer = users.find((u: any) => Number(u.id || u.ID) === Number(resourceId));
-      const engineerName = engineer 
-        ? `${engineer.firstName || ''} ${engineer.lastName || ''}`.trim() || engineer.userName || engineer.name
+
+      const users = await client.listAll("users");
+      const resourceId =
+        matchingEvent.resourceId ||
+        matchingEvent.resource_id ||
+        matchingEvent.userId ||
+        matchingEvent.user_id;
+      const engineer = users.find(
+        (u: any) => Number(u.id || u.ID) === Number(resourceId),
+      );
+      const engineerName = engineer
+        ? `${engineer.firstName || ""} ${engineer.lastName || ""}`.trim() ||
+          engineer.userName ||
+          engineer.name
         : `Unknown (${resourceId})`;
-      
-      const lockValue = matchingEvent.lock_event ?? matchingEvent.lockEvent ?? matchingEvent.locked;
+
+      const lockValue =
+        matchingEvent.lock_event ??
+        matchingEvent.lockEvent ??
+        matchingEvent.locked;
       // lock_event: 0=unlocked, 1=locked to date/time, 2=locked to date/time/engineer
       // Any non-zero value should be considered locked
-      const locked = lockValue !== 0 && lockValue !== '0' && lockValue !== undefined && lockValue !== null && lockValue !== false;
-      
-      const redirectDetails = matchingEvent.redirectDetails && typeof matchingEvent.redirectDetails === 'object' ? matchingEvent.redirectDetails : {};
-      
+      const locked =
+        lockValue !== 0 &&
+        lockValue !== "0" &&
+        lockValue !== undefined &&
+        lockValue !== null &&
+        lockValue !== false;
+
+      const redirectDetails =
+        matchingEvent.redirectDetails &&
+        typeof matchingEvent.redirectDetails === "object"
+          ? matchingEvent.redirectDetails
+          : {};
+
       const lockCode = Number(lockValue) || 0;
       const lockDescriptions: Record<number, string> = {
         0: "Unlocked",
@@ -2123,21 +2720,38 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         2: "Locked to date/time",
         3: "Fully locked (date/time and engineer)",
       };
-      const lockDescription = lockDescriptions[lockCode] || `Unknown lock code (${lockCode})`;
+      const lockDescription =
+        lockDescriptions[lockCode] || `Unknown lock code (${lockCode})`;
 
-      console.log(`[2WayTest] Raw matching event fields:`, Object.keys(matchingEvent));
-      console.log(`[2WayTest] lock_event raw value:`, lockValue, typeof lockValue);
-      console.log(`[2WayTest] lock_code: ${lockCode}, lock_description: ${lockDescription}`);
-      console.log(`[2WayTest] description: ${matchingEvent.title || matchingEvent.Title || matchingEvent.description}`);
-      
+      console.log(
+        `[2WayTest] Raw matching event fields:`,
+        Object.keys(matchingEvent),
+      );
+      console.log(
+        `[2WayTest] lock_event raw value:`,
+        lockValue,
+        typeof lockValue,
+      );
+      console.log(
+        `[2WayTest] lock_code: ${lockCode}, lock_description: ${lockDescription}`,
+      );
+      console.log(
+        `[2WayTest] description: ${matchingEvent.title || matchingEvent.Title || matchingEvent.description}`,
+      );
+
       res.json({
         diary_id: Number(matchingEvent.id || matchingEvent.ID),
         job_id: jobId,
         engineer_id: Number(resourceId),
         engineer_name: engineerName,
-        start: matchingEvent.start || matchingEvent.Start || matchingEvent.startDate,
+        start:
+          matchingEvent.start || matchingEvent.Start || matchingEvent.startDate,
         end: matchingEvent.end || matchingEvent.End || matchingEvent.endDate,
-        description: matchingEvent.title || matchingEvent.Title || matchingEvent.description || 'Diary Event',
+        description:
+          matchingEvent.title ||
+          matchingEvent.Title ||
+          matchingEvent.description ||
+          "Diary Event",
         uuid: matchingEvent.uuid || matchingEvent.UUID,
         locked,
         lock_code: lockCode,
@@ -2157,53 +2771,62 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         res.status(400).json({ error: "Valid diary ID required" });
         return;
       }
-      
+
       const { engineer_id, start, end, description, uuid } = req.body || {};
       if (!engineer_id || !start || !end) {
-        res.status(400).json({ error: "engineer_id, start, and end are required" });
+        res
+          .status(400)
+          .json({ error: "engineer_id, start, and end are required" });
         return;
       }
 
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       // Commusoft API requires parameters nested in data[] object
       // PUT endpoint uses: data[description], data[event_start], data[event_end], data[resourceId]
       // URL must use numeric diary event ID (not UUID)
       const payload: Record<string, any> = {
-        'data[description]': description || 'Service',
-        'data[event_start]': start,
-        'data[event_end]': end,
-        'data[resourceId]': Number(engineer_id),
+        "data[description]": description || "Service",
+        "data[event_start]": start,
+        "data[event_end]": end,
+        "data[resourceId]": Number(engineer_id),
       };
-      
+
       // Include the numeric diary ID as uuid field
       if (diaryId) {
-        payload['data[uuid]'] = String(diaryId);
+        payload["data[uuid]"] = String(diaryId);
       }
-      
-      console.log(`[2WayTest] Pushing update to diary event ${diaryId}:`, payload);
-      
+
+      console.log(
+        `[2WayTest] Pushing update to diary event ${diaryId}:`,
+        payload,
+      );
+
       // Confirmed working: PUT /diaryevents/{numeric_id} with form-urlencoded body
       // Field names: data[description], data[event_start], data[event_end], data[resourceId]
       console.log(`[2WayTest] Sending PUT to diaryevents/${diaryId}`);
-      
-      const response = await client.putJson(`diaryevents/${diaryId}`, payload, true);
-      
+
+      const response = await client.putJson(
+        `diaryevents/${diaryId}`,
+        payload,
+        true,
+      );
+
       console.log(`[2WayTest] Push response:`, response);
-      
+
       // Return actual success status from Commusoft
       if (!response.success) {
         res.status(400).json({
           success: false,
           diary_id: diaryId,
-          error: response.error || 'Update failed in Commusoft',
+          error: response.error || "Update failed in Commusoft",
           attempted: payload,
         });
         return;
       }
-      
+
       res.json({
         success: true,
         diary_id: diaryId,
@@ -2216,38 +2839,55 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  // Simple PUT test endpoint 
+  // Simple PUT test endpoint
   app.post("/api/test-put-event", async (req, res) => {
     try {
-      const { id, uuid, start, end, description, resourceId, event_start, event_end } = req.body || {};
+      const {
+        id,
+        uuid,
+        start,
+        end,
+        description,
+        resourceId,
+        event_start,
+        event_end,
+      } = req.body || {};
       const eventId = id || uuid;
       if (!eventId) {
         res.status(400).json({ error: "id or uuid is required" });
         return;
       }
-      
+
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
+
       // Build form-urlencoded payload - API uses event_start/event_end and description (not start/end/title)
       const payload: Record<string, any> = {};
-      if (description) payload['data[description]'] = description;
-      if (start || event_start) payload['data[event_start]'] = start || event_start;
-      if (end || event_end) payload['data[event_end]'] = end || event_end;
-      if (resourceId) payload['data[resourceId]'] = Number(resourceId);
-      payload['data[uuid]'] = eventId;
-      
-      console.log(`[TestPUT] Testing PUT /diaryevents/${eventId} with payload:`, payload);
-      
-      const response = await client.putJson(`diaryevents/${eventId}`, payload, true);
-      
+      if (description) payload["data[description]"] = description;
+      if (start || event_start)
+        payload["data[event_start]"] = start || event_start;
+      if (end || event_end) payload["data[event_end]"] = end || event_end;
+      if (resourceId) payload["data[resourceId]"] = Number(resourceId);
+      payload["data[uuid]"] = eventId;
+
+      console.log(
+        `[TestPUT] Testing PUT /diaryevents/${eventId} with payload:`,
+        payload,
+      );
+
+      const response = await client.putJson(
+        `diaryevents/${eventId}`,
+        payload,
+        true,
+      );
+
       console.log(`[TestPUT] Response:`, JSON.stringify(response, null, 2));
-      
+
       res.json({
         input: { id: eventId, start, end, description, resourceId },
         payload,
-        response
+        response,
       });
     } catch (e: any) {
       console.error("[TestPUT] Error:", e);
@@ -2261,29 +2901,32 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
-      const jobId = String(req.query.jobId || '38597');
-      const customerId = String(req.query.customerId || '18079');
-      
+
+      const jobId = String(req.query.jobId || "38597");
+      const customerId = String(req.query.customerId || "18079");
+
       // Fetch the full job details
-      console.log(`[JobDetails] Fetching job ${jobId} for customer ${customerId}...`);
+      console.log(
+        `[JobDetails] Fetching job ${jobId} for customer ${customerId}...`,
+      );
       const job = await client.getJson(`customers/${customerId}/jobs/${jobId}`);
-      
+
       // Get all keys to understand the data structure
       const keys = job ? Object.keys(job) : [];
-      const partsRelatedKeys = keys.filter(k => 
-        k.toLowerCase().includes('part') || 
-        k.toLowerCase().includes('stock') ||
-        k.toLowerCase().includes('item') ||
-        k.toLowerCase().includes('material')
+      const partsRelatedKeys = keys.filter(
+        (k) =>
+          k.toLowerCase().includes("part") ||
+          k.toLowerCase().includes("stock") ||
+          k.toLowerCase().includes("item") ||
+          k.toLowerCase().includes("material"),
       );
-      
+
       res.json({
         jobId,
         customerId,
         allKeys: keys,
         partsRelatedKeys,
-        fullData: job
+        fullData: job,
       });
     } catch (e: any) {
       console.error("[JobDetails] Error:", e);
@@ -2297,12 +2940,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
-      const jobId = String(req.query.jobId || '38597');
-      const customerId = String(req.query.customerId || '18079');
-      
+
+      const jobId = String(req.query.jobId || "38597");
+      const customerId = String(req.query.customerId || "18079");
+
       const results: Record<string, any> = {};
-      
+
       // Try different endpoint patterns
       const endpoints = [
         // Job parts variations
@@ -2328,22 +2971,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         `customers/${customerId}/jobs/${jobId}/bom`,
         `customers/${customerId}/jobs/${jobId}/materials`,
         `customers/${customerId}/jobs/${jobId}/boilerparts`,
-        // Stock locations and items 
+        // Stock locations and items
         `stocklocations`,
         `stockitems`,
         `parts`,
       ];
-      
+
       for (const endpoint of endpoints) {
         try {
           console.log(`[PartsEndpoints] Testing: ${endpoint}`);
           const data = await client.listAll(endpoint, {});
-          results[endpoint] = { status: 'ok', count: data.length, sample: data.slice(0, 2) };
+          results[endpoint] = {
+            status: "ok",
+            count: data.length,
+            sample: data.slice(0, 2),
+          };
         } catch (err: any) {
-          results[endpoint] = { status: 'error', message: err?.message || String(err) };
+          results[endpoint] = {
+            status: "error",
+            message: err?.message || String(err),
+          };
         }
       }
-      
+
       res.json({ jobId, customerId, endpoints: results });
     } catch (e: any) {
       console.error("[PartsEndpoints] Error:", e);
@@ -2357,74 +3007,106 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
-      
-      const jobId = String(req.query.jobId || '');
-      const customerId = String(req.query.customerId || '');
-      
+
+      const jobId = String(req.query.jobId || "");
+      const customerId = String(req.query.customerId || "");
+
       // First, fetch outstanding jobs to find customerId if not provided
       if (!customerId && jobId) {
-        console.log('[TestParts] Fetching outstanding jobs to find customerId...');
-        const outstanding = await client.listAll('alloutstandingjobsandestimate', {});
-        
+        console.log(
+          "[TestParts] Fetching outstanding jobs to find customerId...",
+        );
+        const outstanding = await client.listAll(
+          "alloutstandingjobsandestimate",
+          {},
+        );
+
         // Log first item's keys
         if (outstanding.length > 0) {
-          console.log('[TestParts] Outstanding job sample keys:', Object.keys(outstanding[0]));
-          console.log('[TestParts] Outstanding job sample:', JSON.stringify(outstanding[0], null, 2));
+          console.log(
+            "[TestParts] Outstanding job sample keys:",
+            Object.keys(outstanding[0]),
+          );
+          console.log(
+            "[TestParts] Outstanding job sample:",
+            JSON.stringify(outstanding[0], null, 2),
+          );
         }
-        
+
         // Find the job
-        const job = outstanding.find((j: any) => 
-          String(j.id) === jobId || 
-          String(j.ID) === jobId || 
-          String(j.jobId) === jobId
+        const job = outstanding.find(
+          (j: any) =>
+            String(j.id) === jobId ||
+            String(j.ID) === jobId ||
+            String(j.jobId) === jobId,
         );
-        
+
         if (job) {
           // Try all possible customerId field names
-          const possibleIds = ['customerId', 'customerid', 'customer_id', 'propertyId', 'propertyid', 
-            'property_id', 'settings_customerid', 'settings_customersid', 'CustomerID', 'CUSTOMER_ID'];
-          
-          const foundCustomerId = possibleIds.map(k => ({field: k, value: job[k]})).filter(x => x.value);
-          
+          const possibleIds = [
+            "customerId",
+            "customerid",
+            "customer_id",
+            "propertyId",
+            "propertyid",
+            "property_id",
+            "settings_customerid",
+            "settings_customersid",
+            "CustomerID",
+            "CUSTOMER_ID",
+          ];
+
+          const foundCustomerId = possibleIds
+            .map((k) => ({ field: k, value: job[k] }))
+            .filter((x) => x.value);
+
           res.json({
-            message: 'Found job in outstanding jobs',
+            message: "Found job in outstanding jobs",
             jobId,
             jobKeys: Object.keys(job),
             jobData: job,
-            possibleCustomerIds: foundCustomerId
+            possibleCustomerIds: foundCustomerId,
           });
           return;
         } else {
           // Just return sample data
           res.json({
-            message: 'Job not found in outstanding jobs',
+            message: "Job not found in outstanding jobs",
             jobId,
             totalOutstanding: outstanding.length,
-            sampleJobKeys: outstanding.length > 0 ? Object.keys(outstanding[0]) : [],
-            sampleJob: outstanding.length > 0 ? outstanding[0] : null
+            sampleJobKeys:
+              outstanding.length > 0 ? Object.keys(outstanding[0]) : [],
+            sampleJob: outstanding.length > 0 ? outstanding[0] : null,
           });
           return;
         }
       }
-      
+
       if (!jobId || !customerId) {
-        res.status(400).json({ 
-          error: "Provide jobId and customerId, or just jobId to lookup customerId from outstanding jobs",
-          usage: "/api/debug/test-parts?jobId=123 or /api/debug/test-parts?jobId=123&customerId=456"
+        res.status(400).json({
+          error:
+            "Provide jobId and customerId, or just jobId to lookup customerId from outstanding jobs",
+          usage:
+            "/api/debug/test-parts?jobId=123 or /api/debug/test-parts?jobId=123&customerId=456",
         });
         return;
       }
-      
+
       // Fetch parts for the job
-      console.log(`[TestParts] Fetching parts for customer ${customerId}, job ${jobId}...`);
-      const parts = await client.listAll(`customers/${customerId}/jobs/${jobId}/jobparts`, {});
-      
+      console.log(
+        `[TestParts] Fetching parts for customer ${customerId}, job ${jobId}...`,
+      );
+      const parts = await client.listAll(
+        `customers/${customerId}/jobs/${jobId}/jobparts`,
+        {},
+      );
+
       res.json({
         customerId,
         jobId,
         partsCount: parts.length,
         parts: parts.slice(0, 10),
-        hasParts: parts.length > 0
+        hasParts: parts.length > 0,
       });
     } catch (e: any) {
       console.error("[TestParts] Error:", e);
@@ -2437,28 +3119,88 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const endpoints = {
       diaryPipeline: [
         { endpoint: "users", purpose: "Engineer list", status: "required" },
-        { endpoint: "skills", purpose: "Skill definitions", status: "required" },
-        { endpoint: "skills/{id}/users", purpose: "Engineer-to-skill mapping", status: "required" },
-        { endpoint: "diaryevents", purpose: "Diary events with date range", status: "required" },
-        { endpoint: "alloutstandingjobsandestimate", purpose: "Job enrichment data", status: "required" },
-        { endpoint: "jobs", purpose: "Job details fallback", status: "optional" },
-        { endpoint: "jobdescriptions/{id}/defaultjobvalues", purpose: "Default skill for job type", status: "optional" },
-        { endpoint: "customers/{id}/jobs/{jobId}/jobparts", purpose: "Parts check", status: "optional" },
+        {
+          endpoint: "skills",
+          purpose: "Skill definitions",
+          status: "required",
+        },
+        {
+          endpoint: "skills/{id}/users",
+          purpose: "Engineer-to-skill mapping",
+          status: "required",
+        },
+        {
+          endpoint: "diaryevents",
+          purpose: "Diary events with date range",
+          status: "required",
+        },
+        {
+          endpoint: "alloutstandingjobsandestimate",
+          purpose: "Job enrichment data",
+          status: "required",
+        },
+        {
+          endpoint: "jobs",
+          purpose: "Job details fallback",
+          status: "optional",
+        },
+        {
+          endpoint: "jobdescriptions/{id}/defaultjobvalues",
+          purpose: "Default skill for job type",
+          status: "optional",
+        },
+        {
+          endpoint: "customers/{id}/jobs/{jobId}/jobparts",
+          purpose: "Parts check",
+          status: "optional",
+        },
       ],
       salesPipeline: [
-        { endpoint: "jobs", purpose: "Job list with date range", status: "required" },
-        { endpoint: "alloutstandingjobsandestimate", purpose: "Outstanding jobs/estimates", status: "required" },
-        { endpoint: "sales/rejectreasons", purpose: "Rejection reason definitions", status: "optional" },
+        {
+          endpoint: "jobs",
+          purpose: "Job list with date range",
+          status: "required",
+        },
+        {
+          endpoint: "alloutstandingjobsandestimate",
+          purpose: "Outstanding jobs/estimates",
+          status: "required",
+        },
+        {
+          endpoint: "sales/rejectreasons",
+          purpose: "Rejection reason definitions",
+          status: "optional",
+        },
       ],
       engineersPipeline: [
         { endpoint: "users", purpose: "Engineer list", status: "required" },
-        { endpoint: "users/{id}/personaldetails", purpose: "Engineer address/postcode", status: "required" },
-        { endpoint: "skills", purpose: "Skill definitions", status: "required" },
-        { endpoint: "skills/{id}/users", purpose: "Engineer-to-skill mapping", status: "required" },
+        {
+          endpoint: "users/{id}/personaldetails",
+          purpose: "Engineer address/postcode",
+          status: "required",
+        },
+        {
+          endpoint: "skills",
+          purpose: "Skill definitions",
+          status: "required",
+        },
+        {
+          endpoint: "skills/{id}/users",
+          purpose: "Engineer-to-skill mapping",
+          status: "required",
+        },
       ],
       apiGaps: [
-        { field: "Engineer lat/long", reason: "Not exposed in API - use postcode geocoding", workaround: "postcodes.io" },
-        { field: "Shift schedule times", reason: "Not exposed as structured data", workaround: "Manual mapping table by shift ID" },
+        {
+          field: "Engineer lat/long",
+          reason: "Not exposed in API - use postcode geocoding",
+          workaround: "postcodes.io",
+        },
+        {
+          field: "Shift schedule times",
+          reason: "Not exposed as structured data",
+          workaround: "Manual mapping table by shift ID",
+        },
       ],
     };
     res.json(endpoints);
@@ -2470,22 +3212,28 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const settings = await loadSettings();
       const client = await getCommusoftClient(settings);
       const jobId = parseInt(req.params.jobId, 10);
-      
+
       if (!jobId || isNaN(jobId)) {
         res.status(400).json({ error: "Invalid jobId" });
         return;
       }
 
       // 1. Fetch job from /jobs search endpoint
-      const jobs = await client.list("jobs", { id_search_field: "jobId", id_search_value: jobId });
+      const jobs = await client.list("jobs", {
+        id_search_field: "jobId",
+        id_search_value: jobId,
+      });
       const job = jobs[0] || null;
-      const customerId = job?.customerId || job?.customerid || job?.["Job Customer Id"] || null;
-      
+      const customerId =
+        job?.customerId || job?.customerid || job?.["Job Customer Id"] || null;
+
       // 2. Try customer-scoped job endpoint /customers/{id}/jobs/{jobId}
       let customerScopedJob = null;
       if (customerId) {
         try {
-          const customerJobResult = await client.list(`customers/${customerId}/jobs/${jobId}`);
+          const customerJobResult = await client.list(
+            `customers/${customerId}/jobs/${jobId}`,
+          );
           customerScopedJob = customerJobResult[0] || null;
         } catch (e: any) {
           customerScopedJob = { error: e?.message || "Failed to fetch" };
@@ -2493,12 +3241,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
 
       // 3. Get job description ID and fetch defaults
-      const jobDescriptionId = job?.settingsjobdescriptionid || job?.settingsJobDescriptionId || 
-                               job?.jobDescriptionId || customerScopedJob?.settingsjobdescriptionid || null;
+      const jobDescriptionId =
+        job?.settingsjobdescriptionid ||
+        job?.settingsJobDescriptionId ||
+        job?.jobDescriptionId ||
+        customerScopedJob?.settingsjobdescriptionid ||
+        null;
       let jobDescriptionDefaults = null;
       if (jobDescriptionId) {
         try {
-          jobDescriptionDefaults = await client.getJson(`jobdescriptions/${jobDescriptionId}/defaultjobvalues`);
+          jobDescriptionDefaults = await client.getJson(
+            `jobdescriptions/${jobDescriptionId}/defaultjobvalues`,
+          );
         } catch (e: any) {
           jobDescriptionDefaults = { error: e?.message || "Failed to fetch" };
         }
@@ -2527,24 +3281,41 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       };
 
       const skillFieldsInJob = findSkillFields(job, "job.");
-      const skillFieldsInCustomerJob = findSkillFields(customerScopedJob, "customerScopedJob.");
-      const skillFieldsInDefaults = findSkillFields(jobDescriptionDefaults, "jobDescriptionDefaults.");
+      const skillFieldsInCustomerJob = findSkillFields(
+        customerScopedJob,
+        "customerScopedJob.",
+      );
+      const skillFieldsInDefaults = findSkillFields(
+        jobDescriptionDefaults,
+        "jobDescriptionDefaults.",
+      );
 
       // 6. Resolve skill from all sources
       const potentialSkillIds = [
-        job?.selectedSkill, job?.selectedskill, job?.skillId, job?.SelectedSkill,
-        customerScopedJob?.selectedSkill, customerScopedJob?.selectedskill, customerScopedJob?.skillId,
-        jobDescriptionDefaults?.selectedSkill, jobDescriptionDefaults?.selectedskill,
-      ].filter(v => v !== undefined && v !== null);
+        job?.selectedSkill,
+        job?.selectedskill,
+        job?.skillId,
+        job?.SelectedSkill,
+        customerScopedJob?.selectedSkill,
+        customerScopedJob?.selectedskill,
+        customerScopedJob?.skillId,
+        jobDescriptionDefaults?.selectedSkill,
+        jobDescriptionDefaults?.selectedskill,
+      ].filter((v) => v !== undefined && v !== null);
 
       let skillResolution = null;
       if (potentialSkillIds.length > 0) {
         const skillId = potentialSkillIds[0];
-        const skill = allSkills.find((s: any) => s.id === skillId || s.ID === skillId || 
-                                                  String(s.id) === String(skillId));
+        const skill = allSkills.find(
+          (s: any) =>
+            s.id === skillId ||
+            s.ID === skillId ||
+            String(s.id) === String(skillId),
+        );
         skillResolution = {
           skillId,
-          skillName: skill?.description || skill?.name || skill?.Description || null,
+          skillName:
+            skill?.description || skill?.name || skill?.Description || null,
           source: "detected",
         };
       }
@@ -2553,55 +3324,90 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       let partsData = null;
       if (customerId) {
         try {
-          const parts = await client.listAll(`customers/${customerId}/jobs/${jobId}/jobparts`);
-          partsData = { hasParts: parts.length > 0, partsCount: parts.length, sampleParts: parts.slice(0, 3) };
+          const parts = await client.listAll(
+            `customers/${customerId}/jobs/${jobId}/jobparts`,
+          );
+          partsData = {
+            hasParts: parts.length > 0,
+            partsCount: parts.length,
+            sampleParts: parts.slice(0, 3),
+          };
         } catch (e: any) {
           partsData = { error: e?.message || "Failed to fetch parts" };
         }
       }
 
       // 8. Test skill lookup from CSV (authoritative source for job skills)
-      const jobDescriptionText = job?.['Job Description'] || job?.JobDescription || job?.jobDescription || null;
-      let csvSkillLookup: { skill: string | null; source: string } | null = null;
-      
+      const jobDescriptionText =
+        job?.["Job Description"] ||
+        job?.JobDescription ||
+        job?.jobDescription ||
+        null;
+      let csvSkillLookup: { skill: string | null; source: string } | null =
+        null;
+
       // Try CSV lookup first
       if (jobDescriptionText) {
         try {
-          const fs = await import('fs');
-          const path = await import('path');
-          const dataDir = path.join(process.cwd(), '.data');
-          const mappingFile = path.join(dataDir, 'MappingSkills.csv');
-          const jobDescFile = path.join(dataDir, 'Settings_Jobdescriptions.csv');
-          const skillsFile = path.join(dataDir, 'Settings_Skills.csv');
-          
-          if (fs.existsSync(mappingFile) && fs.existsSync(jobDescFile) && fs.existsSync(skillsFile)) {
+          const fs = await import("fs");
+          const path = await import("path");
+          const dataDir = path.join(process.cwd(), ".data");
+          const mappingFile = path.join(dataDir, "MappingSkills.csv");
+          const jobDescFile = path.join(
+            dataDir,
+            "Settings_Jobdescriptions.csv",
+          );
+          const skillsFile = path.join(dataDir, "Settings_Skills.csv");
+
+          if (
+            fs.existsSync(mappingFile) &&
+            fs.existsSync(jobDescFile) &&
+            fs.existsSync(skillsFile)
+          ) {
             // Build lookup tables
             const skillIdToName = new Map<number, string>();
-            const skillsContent = fs.readFileSync(skillsFile, 'utf8');
-            for (const line of skillsContent.split('\n').slice(1)) {
-              const match = line.match(/^[^,]*,[^,]*,[^,]*,[^,]*,(\d+),[^,]*,"?([^"]*)"?/);
-              if (match) skillIdToName.set(parseInt(match[1]), match[2].replace(/"/g, ''));
+            const skillsContent = fs.readFileSync(skillsFile, "utf8");
+            for (const line of skillsContent.split("\n").slice(1)) {
+              const match = line.match(
+                /^[^,]*,[^,]*,[^,]*,[^,]*,(\d+),[^,]*,"?([^"]*)"?/,
+              );
+              if (match)
+                skillIdToName.set(
+                  parseInt(match[1]),
+                  match[2].replace(/"/g, ""),
+                );
             }
-            
+
             const jobDescIdToName = new Map<number, string>();
-            const jobDescContent = fs.readFileSync(jobDescFile, 'utf8');
-            for (const line of jobDescContent.split('\n').slice(1)) {
-              const match = line.match(/^[^,]*,[^,]*,[^,]*,[^,]*,(\d+),"?([^"]*)"?/);
-              if (match) jobDescIdToName.set(parseInt(match[1]), match[2].replace(/"/g, ''));
+            const jobDescContent = fs.readFileSync(jobDescFile, "utf8");
+            for (const line of jobDescContent.split("\n").slice(1)) {
+              const match = line.match(
+                /^[^,]*,[^,]*,[^,]*,[^,]*,(\d+),"?([^"]*)"?/,
+              );
+              if (match)
+                jobDescIdToName.set(
+                  parseInt(match[1]),
+                  match[2].replace(/"/g, ""),
+                );
             }
-            
+
             const jobDescIdToSkillId = new Map<number, number>();
-            const mappingContent = fs.readFileSync(mappingFile, 'utf8');
-            for (const line of mappingContent.split('\n').slice(1)) {
-              const parts = line.split(',');
+            const mappingContent = fs.readFileSync(mappingFile, "utf8");
+            for (const line of mappingContent.split("\n").slice(1)) {
+              const parts = line.split(",");
               if (parts.length >= 9 && parseInt(parts[6]) === 75) {
                 jobDescIdToSkillId.set(parseInt(parts[7]), parseInt(parts[8]));
               }
             }
-            
+
             // Find job description ID by name
-            const normalized = jobDescriptionText.toLowerCase().trim()
-              .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ');
+            const normalized = jobDescriptionText
+              .toLowerCase()
+              .trim()
+              .replace(/&amp;/g, "&")
+              .replace(/&lt;/g, "<")
+              .replace(/&gt;/g, ">")
+              .replace(/\s+/g, " ");
             let foundSkill: string | null = null;
             for (const [id, name] of Array.from(jobDescIdToName.entries())) {
               if (name.toLowerCase().trim() === normalized) {
@@ -2610,10 +3416,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
                 break;
               }
             }
-            csvSkillLookup = { skill: foundSkill, source: foundSkill ? 'csv_mapping' : 'not_found_in_csv' };
+            csvSkillLookup = {
+              skill: foundSkill,
+              source: foundSkill ? "csv_mapping" : "not_found_in_csv",
+            };
           }
         } catch (e) {
-          csvSkillLookup = { skill: null, source: 'csv_error' };
+          csvSkillLookup = { skill: null, source: "csv_error" };
         }
       }
 
@@ -2626,12 +3435,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           jobDescriptionDefaults,
         },
         skillAnalysis: {
-          allSkillFieldsFound: [...skillFieldsInJob, ...skillFieldsInCustomerJob, ...skillFieldsInDefaults],
+          allSkillFieldsFound: [
+            ...skillFieldsInJob,
+            ...skillFieldsInCustomerJob,
+            ...skillFieldsInDefaults,
+          ],
           potentialSkillIds,
           resolved: skillResolution,
           csvLookup: csvSkillLookup,
           jobDescriptionText: jobDescriptionText,
-          availableSkills: allSkills.slice(0, 10).map((s: any) => ({ id: s.id || s.ID, name: s.description || s.name })),
+          availableSkills: allSkills.slice(0, 10).map((s: any) => ({
+            id: s.id || s.ID,
+            name: s.description || s.name,
+          })),
         },
         partsData,
         summary: {
@@ -2639,9 +3455,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           hasCustomerScopedJob: !!customerScopedJob && !customerScopedJob.error,
           hasSkill: !!skillResolution?.skillName || !!csvSkillLookup?.skill,
           hasParts: partsData?.hasParts || false,
-          skillName: skillResolution?.skillName || csvSkillLookup?.skill || null,
-          skillSource: skillResolution?.skillName ? "api" : csvSkillLookup?.skill ? "csv_mapping" : "no_skill_assigned",
-          recommendation: csvSkillLookup?.skill 
+          skillName:
+            skillResolution?.skillName || csvSkillLookup?.skill || null,
+          skillSource: skillResolution?.skillName
+            ? "api"
+            : csvSkillLookup?.skill
+              ? "csv_mapping"
+              : "no_skill_assigned",
+          recommendation: csvSkillLookup?.skill
             ? `Skill from CSV: ${csvSkillLookup.skill}`
             : "No skill mapping found in CSV. This job description may not have a skill assigned.",
         },
@@ -2658,11 +3479,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
       const results: Record<string, any> = {};
-      const endpoints = [
-        'pipelines',
-        'stageopportunities',
-        'opportunities',
-      ];
+      const endpoints = ["pipelines", "stageopportunities", "opportunities"];
 
       for (const endpoint of endpoints) {
         try {
@@ -2673,7 +3490,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             sample: data.slice(0, 2),
           };
         } catch (e: any) {
-          results[endpoint] = { success: false, error: e?.message || String(e) };
+          results[endpoint] = {
+            success: false,
+            error: e?.message || String(e),
+          };
         }
       }
 
@@ -2687,7 +3507,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const opportunityId = req.query.opportunityId as string;
       if (!opportunityId) {
-        return res.status(400).json({ error: "Missing required query parameter: opportunityId" });
+        return res
+          .status(400)
+          .json({ error: "Missing required query parameter: opportunityId" });
       }
 
       const settings = await loadSettings();
@@ -2699,26 +3521,45 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         const detail = await client.get(`opportunitydetails/${opportunityId}`);
         results.opportunityDetails = { success: true, data: detail };
       } catch (e: any) {
-        results.opportunityDetails = { success: false, error: e?.message || String(e) };
+        results.opportunityDetails = {
+          success: false,
+          error: e?.message || String(e),
+        };
       }
 
       try {
         const proposal = await client.get(`proposalsummary/${opportunityId}`);
         results.proposalSummary = { success: true, data: proposal };
       } catch (e: any) {
-        results.proposalSummary = { success: false, error: e?.message || String(e) };
+        results.proposalSummary = {
+          success: false,
+          error: e?.message || String(e),
+        };
       }
 
       try {
-        const options = await client.listAll(`proposaloptions/${opportunityId}`);
-        results.proposalOptions = { success: true, count: options.length, data: options };
+        const options = await client.listAll(
+          `proposaloptions/${opportunityId}`,
+        );
+        results.proposalOptions = {
+          success: true,
+          count: options.length,
+          data: options,
+        };
       } catch (e: any) {
-        results.proposalOptions = { success: false, error: e?.message || String(e) };
+        results.proposalOptions = {
+          success: false,
+          error: e?.message || String(e),
+        };
       }
 
       try {
         const additions = await client.listAll(`additions/${opportunityId}`);
-        results.additions = { success: true, count: additions.length, data: additions };
+        results.additions = {
+          success: true,
+          count: additions.length,
+          data: additions,
+        };
       } catch (e: any) {
         results.additions = { success: false, error: e?.message || String(e) };
       }
@@ -2729,11 +3570,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  const enableInternal = (process.env.ENABLE_INTERNAL_SCHEDULER || "true").toLowerCase() === "true";
+  const enableInternal =
+    (process.env.ENABLE_INTERNAL_SCHEDULER || "true").toLowerCase() === "true";
   if (enableInternal) {
     setInterval(async () => {
       try {
-        await fetch(`http://127.0.0.1:${process.env.PORT || 5000}/api/scheduler/tick`, { method: "POST" });
+        await fetch(
+          `http://127.0.0.1:${process.env.PORT || 5000}/api/scheduler/tick`,
+          { method: "POST" },
+        );
       } catch {
         // ignore
       }

@@ -117,7 +117,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     publishQueue: {
       enabled: false,
       timezone: "Europe/London",
-      cron: "*/30 * * * *", // every 30 minutes
+      cron: "*/5 * * * *", // every 5 minutes
     },
     sales: {
       enabled: false,

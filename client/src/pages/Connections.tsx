@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -141,8 +141,7 @@ function buildCronFromUi(
   return String(opts.customCron || "").trim();
 }
 
-function inferModeFromCron(cron: string): { mode: string; everyHours?: number; dailyTime?: string } {
-  // Super-light inference so the UI doesn't feel dead when editing existing schedules.
+function inferModeFromCron(cron: string): { mode: string; everyHours?: number; dailyTime?: string; weeklyTime?: string; weeklyDays?: number[] } {
   const c = (cron || "").trim();
   const parts = c.split(/\s+/);
   if (parts.length !== 5) return { mode: "custom" };
@@ -151,8 +150,15 @@ function inferModeFromCron(cron: string): { mode: string; everyHours?: number; d
     const n = Number(hour.replace("*/", ""));
     if (Number.isFinite(n)) return { mode: "every_n_hours", everyHours: n };
   }
-  if (dom === "*" && mon === "*" && dow === "*" && Number.isFinite(Number(hour)) && Number.isFinite(Number(min))) {
-    return { mode: "daily", dailyTime: `${String(hour).padStart(2, "0")}:${String(min).padStart(2, "0")}` };
+  if (dom === "*" && mon === "*" && Number.isFinite(Number(hour)) && Number.isFinite(Number(min))) {
+    const time = `${String(hour).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+    if (dow === "*") {
+      return { mode: "daily", dailyTime: time };
+    }
+    const dayNums = dow.split(",").map(Number).filter((n) => Number.isFinite(n) && n >= 0 && n <= 6);
+    if (dayNums.length > 0) {
+      return { mode: "weekly", weeklyTime: time, weeklyDays: dayNums.sort((a, b) => a - b) };
+    }
   }
   return { mode: "custom" };
 }
@@ -170,7 +176,7 @@ function ScheduleDialog({
 }) {
   const { toast } = useToast();
 
-  const initial = useMemo(() => {
+  const computeInitial = useCallback(() => {
     const s = pipeline.schedule;
     const inferred = inferModeFromCron(s?.cron || "");
     return {
@@ -179,20 +185,32 @@ function ScheduleDialog({
       mode: inferred.mode,
       everyHours: inferred.everyHours ?? 1,
       dailyTime: inferred.dailyTime ?? "03:00",
-      weeklyTime: "03:00",
-      weeklyDays: [1], // Monday by default
+      weeklyTime: inferred.weeklyTime ?? "03:00",
+      weeklyDays: inferred.weeklyDays ?? [1],
       customCron: s?.cron || "0 3 * * *",
     };
   }, [pipeline]);
 
-  const [enabled, setEnabled] = useState<boolean>(initial.enabled);
-  const [timezone, setTimezone] = useState<string>(initial.timezone);
-  const [mode, setMode] = useState<string>(initial.mode);
-  const [everyHours, setEveryHours] = useState<number>(initial.everyHours);
-  const [dailyTime, setDailyTime] = useState<string>(initial.dailyTime);
-  const [weeklyTime, setWeeklyTime] = useState<string>(initial.weeklyTime);
-  const [weeklyDays, setWeeklyDays] = useState<number[]>(initial.weeklyDays);
-  const [customCron, setCustomCron] = useState<string>(initial.customCron);
+  const [enabled, setEnabled] = useState<boolean>(false);
+  const [timezone, setTimezone] = useState<string>("Europe/London");
+  const [mode, setMode] = useState<string>("custom");
+  const [everyHours, setEveryHours] = useState<number>(1);
+  const [dailyTime, setDailyTime] = useState<string>("03:00");
+  const [weeklyTime, setWeeklyTime] = useState<string>("03:00");
+  const [weeklyDays, setWeeklyDays] = useState<number[]>([1]);
+  const [customCron, setCustomCron] = useState<string>("0 3 * * *");
+
+  useEffect(() => {
+    const init = computeInitial();
+    setEnabled(init.enabled);
+    setTimezone(init.timezone);
+    setMode(init.mode);
+    setEveryHours(init.everyHours);
+    setDailyTime(init.dailyTime);
+    setWeeklyTime(init.weeklyTime);
+    setWeeklyDays(init.weeklyDays);
+    setCustomCron(init.customCron);
+  }, [computeInitial]);
 
   const [isSaving, setIsSaving] = useState(false);
   
@@ -310,20 +328,25 @@ function ScheduleDialog({
               <div className="space-y-2">
                 <Label>Days</Label>
                 <div className="flex flex-wrap gap-3">
-                  {dayOptions.map((d) => (
-                    <label key={d.v} className="flex items-center gap-2 text-sm">
-                      <Checkbox
-                        checked={weeklyDays.includes(d.v)}
-                        onCheckedChange={(checked) => {
-                          setWeeklyDays((prev) => {
-                            if (checked) return Array.from(new Set([...prev, d.v])).sort((a, b) => a - b);
-                            return prev.filter((x) => x !== d.v);
-                          });
-                        }}
-                      />
-                      {d.label}
-                    </label>
-                  ))}
+                  {dayOptions.map((d) => {
+                    const checkId = `day-${d.v}`;
+                    return (
+                      <div key={d.v} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          id={checkId}
+                          checked={weeklyDays.includes(d.v)}
+                          onCheckedChange={(checked) => {
+                            setWeeklyDays((prev) => {
+                              if (checked) return Array.from(new Set([...prev, d.v])).sort((a, b) => a - b);
+                              return prev.filter((x) => x !== d.v);
+                            });
+                          }}
+                          data-testid={`checkbox-day-${d.label.toLowerCase()}`}
+                        />
+                        <Label htmlFor={checkId} className="font-normal cursor-pointer">{d.label}</Label>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

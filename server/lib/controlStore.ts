@@ -159,7 +159,10 @@ export class BigQueryControlStore implements ControlStore {
 
   async getSchedules(): Promise<Record<string, PipelineSchedule>> {
     await this.ensure();
-    const query = `SELECT * FROM \`${this.bq.projectId}.${this.datasetId}.${this.schedulesTableId()}\``;
+    const query = `
+      SELECT * FROM \`${this.bq.projectId}.${this.datasetId}.${this.schedulesTableId()}\`
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY pipelineId ORDER BY updatedAt DESC) = 1
+    `;
     const [rows] = await this.bq.query({ query });
     const out: Record<string, PipelineSchedule> = {};
     for (const r of rows as any[]) {
@@ -178,29 +181,38 @@ export class BigQueryControlStore implements ControlStore {
 
   async upsertSchedule(s: PipelineSchedule): Promise<void> {
     await this.ensure();
-    const table = this.bq.dataset(this.datasetId).table(this.schedulesTableId());
-    
-    // Try to delete existing row first (may fail if row is in streaming buffer)
+    const fqTable = `\`${this.bq.projectId}.${this.datasetId}.${this.schedulesTableId()}\``;
+
     try {
-      const delQuery = `DELETE FROM \`${this.bq.projectId}.${this.datasetId}.${this.schedulesTableId()}\` WHERE pipelineId=@pipelineId`;
-      await this.bq.query({ query: delQuery, params: { pipelineId: s.pipelineId } });
+      await this.bq.query({
+        query: `DELETE FROM ${fqTable} WHERE pipelineId = @pipelineId`,
+        params: { pipelineId: s.pipelineId },
+      });
     } catch (err: any) {
-      // Ignore streaming buffer errors - row will be overwritten eventually
-      if (!err.message?.includes('streaming buffer')) {
+      if (err.message?.includes('streaming buffer')) {
+        console.log(`[ControlStore] DELETE blocked by streaming buffer for ${s.pipelineId}, inserting new row (dedup on read)`);
+      } else {
         throw err;
       }
-      console.log(`[ControlStore] Skipping DELETE due to streaming buffer, will INSERT anyway`);
     }
 
-    await table.insert([{
-      pipelineId: s.pipelineId,
-      enabled: s.enabled,
-      cron: s.cron,
-      timezone: s.timezone,
-      updatedAt: s.updatedAt,
-      nextRunAt: s.nextRunAt || null,
-      lastRunAt: s.lastRunAt || null,
-    }], { ignoreUnknownValues: true });
+    await this.bq.query({
+      query: `INSERT INTO ${fqTable} (pipelineId, enabled, cron, timezone, updatedAt, nextRunAt, lastRunAt)
+              VALUES (@pipelineId, @enabled, @cron, @timezone, @updatedAt, @nextRunAt, @lastRunAt)`,
+      params: {
+        pipelineId: s.pipelineId,
+        enabled: s.enabled,
+        cron: s.cron,
+        timezone: s.timezone,
+        updatedAt: s.updatedAt,
+        nextRunAt: s.nextRunAt || null,
+        lastRunAt: s.lastRunAt || null,
+      },
+      types: {
+        nextRunAt: 'TIMESTAMP',
+        lastRunAt: 'TIMESTAMP',
+      },
+    });
   }
 
   async logRun(run: PipelineRunLog): Promise<void> {

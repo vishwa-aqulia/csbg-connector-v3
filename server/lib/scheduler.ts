@@ -1,12 +1,12 @@
-import cronParser from "cron-parser";
+import { CronExpressionParser } from "cron-parser";
 
 export function computeNextRun(cron: string, timezone: string, from: Date = new Date()): Date | null {
   try {
-    const interval = cronParser.parseExpression(cron, {
+    const expr = CronExpressionParser.parse(cron, {
       currentDate: from,
       tz: timezone,
     } as any);
-    return interval.next().toDate();
+    return expr.next().toDate();
   } catch {
     return null;
   }

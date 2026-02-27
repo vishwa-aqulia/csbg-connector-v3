@@ -196,6 +196,7 @@ export class BigQueryControlStore implements ControlStore {
       }
     }
 
+    const toTs = (v?: string) => v ? new Date(v) : null;
     await this.bq.query({
       query: `INSERT INTO ${fqTable} (pipelineId, enabled, cron, timezone, updatedAt, nextRunAt, lastRunAt)
               VALUES (@pipelineId, @enabled, @cron, @timezone, @updatedAt, @nextRunAt, @lastRunAt)`,
@@ -204,11 +205,12 @@ export class BigQueryControlStore implements ControlStore {
         enabled: s.enabled,
         cron: s.cron,
         timezone: s.timezone,
-        updatedAt: s.updatedAt,
-        nextRunAt: s.nextRunAt || null,
-        lastRunAt: s.lastRunAt || null,
+        updatedAt: toTs(s.updatedAt),
+        nextRunAt: toTs(s.nextRunAt),
+        lastRunAt: toTs(s.lastRunAt),
       },
       types: {
+        updatedAt: 'TIMESTAMP',
         nextRunAt: 'TIMESTAMP',
         lastRunAt: 'TIMESTAMP',
       },

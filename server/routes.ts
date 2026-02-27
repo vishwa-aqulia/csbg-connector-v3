@@ -2225,6 +2225,15 @@ export async function registerRoutes(
     for (const p of PIPELINES) {
       const sched = schedules[p.id];
       if (!sched || !sched.enabled) continue;
+
+      if (!sched.nextRunAt) {
+        const next = computeNextRun(sched.cron, sched.timezone);
+        if (next) {
+          sched.nextRunAt = next.toISOString();
+          await store.upsertSchedule({ ...sched, nextRunAt: sched.nextRunAt, updatedAt: new Date().toISOString() });
+        }
+      }
+
       if (!isDue(sched.nextRunAt)) continue;
       if (pipelineLocks.get(p.id)) continue;
 

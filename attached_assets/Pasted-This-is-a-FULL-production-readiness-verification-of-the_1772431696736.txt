@@ -1,0 +1,111 @@
+This is a FULL production readiness verification of the CS_BG Connector.
+
+DO NOT modify any files.
+DO NOT refactor.
+DO NOT install packages.
+DO NOT change configuration.
+
+ONLY inspect and report.
+
+Your task is to verify the entire integration pipeline:
+
+publish_queue → CS_BG → Commusoft → status update
+
+──────────────────────────────
+PHASE 1 — BigQuery Connection
+──────────────────────────────
+
+1. Does CS_BG connect to the same BigQuery project:
+   aquila-479614
+   dataset: Commusoft_Scheduling ?
+
+2. Does it query the publish_queue table?
+
+3. How does it retrieve rows?
+   - Polling interval?
+   - Manual trigger?
+   - Cloud scheduler?
+   - HTTP endpoint?
+
+4. What status does it look for?
+   - PENDING?
+   - PENDING_APPROVAL?
+   - APPROVED?
+
+Report the exact SQL or query logic used.
+
+──────────────────────────────
+PHASE 2 — Processing Logic
+──────────────────────────────
+
+1. When it finds a publish_queue row:
+   - Does it update status to IN_PROGRESS?
+   - Does it lock the row to prevent double processing?
+
+2. What exactly happens next?
+   - Does it call Commusoft API?
+   - Which endpoint?
+   - What payload structure?
+
+3. Does it handle:
+   - Job reassignment?
+   - Time change?
+   - Both?
+
+──────────────────────────────
+PHASE 3 — Commusoft Write
+──────────────────────────────
+
+1. Is the Commusoft API key present and valid?
+
+2. Is the API call wrapped in try/catch?
+
+3. Does it parse error responses?
+
+4. What happens if:
+   - Commusoft returns 400?
+   - Commusoft returns 401?
+   - Commusoft times out?
+
+──────────────────────────────
+PHASE 4 — Status Update Flow
+──────────────────────────────
+
+After successful Commusoft write:
+
+1. Does CS_BG update publish_queue status to:
+   ACKED? PROCESSED? SUCCESS?
+
+2. Does it increment attempt count?
+
+3. Does it store response payload?
+
+If failure:
+
+1. Does it mark row FAILED?
+2. Does it retry?
+3. Is retry capped?
+
+──────────────────────────────
+PHASE 5 — Production Safety
+──────────────────────────────
+
+1. Can the same queue row be processed twice?
+2. Is there idempotency protection?
+3. Is there logging?
+4. Is there monitoring?
+
+──────────────────────────────
+FINAL SUMMARY REQUIRED
+──────────────────────────────
+
+Provide a clean summary:
+
+✅ Does CS_BG consume publish_queue correctly?
+✅ Does it write to Commusoft correctly?
+⚠ Any missing production safety?
+⚠ Any breaking issue preventing Aquila go-live?
+
+Do NOT propose new features.
+Do NOT refactor.
+Only report current operational state.

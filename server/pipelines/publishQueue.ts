@@ -392,9 +392,9 @@ export async function runPublishQueuePipeline(settings: AppSettings, commusoft: 
   }
 
   // Non-negotiable Commusoft diaryevents endpoint.
-  // Base URL already includes `/api`, so the configured segment must be `v1/diaryevents`.
-  const configuredDiaryEndpoint = cleanEndpointSegment(settings.commusoft.endpoints.diary || "v1/diaryevents");
-  const diaryEndpoint = "v1/diaryevents";
+  // Base URL already includes `/api/v1`, so the path segment is just `diaryevents`.
+  const configuredDiaryEndpoint = cleanEndpointSegment(settings.commusoft.endpoints.diary || "diaryevents");
+  const diaryEndpoint = "diaryevents";
   if (configuredDiaryEndpoint !== diaryEndpoint) {
     console.warn(
       `[PublishQueue] Ignoring configured diary endpoint "${configuredDiaryEndpoint}". Using non-negotiable "${diaryEndpoint}".`,

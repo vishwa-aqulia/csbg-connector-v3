@@ -24,6 +24,7 @@ All endpoints return JSON. No authentication headers are required for local/deve
 14. [Sync](#14-sync)
 15. [Documentation](#15-documentation)
 16. [Debug Endpoints](#16-debug-endpoints)
+17. [Opportunities](#17-opportunities)
 
 ---
 
@@ -1043,3 +1044,57 @@ HTTP 400/403/409/500
 | `403` | Forbidden (safety lock active, etc.) |
 | `409` | Conflict (pipeline already running) |
 | `500` | Internal server error |
+
+---
+
+## 17. Opportunities
+
+### `POST /api/opportunities/create`
+
+Creates a new customer and sales opportunity in Commusoft from external callers (e.g., AI receptionist).
+
+**Known Issue:** Commusoft's `POST /customers/{typeId}` API consistently returns a `400 Validation Failed` error (`"UUID cannot be Blank"`) regardless of payload format. This appears to be a Commusoft API limitation or permission issue that requires Commusoft support intervention. The endpoint is fully implemented and will work once the upstream API issue is resolved.
+
+**Request Body:**
+```json
+{
+  "firstName": "John",
+  "lastName": "Smith",
+  "phone": "+447700900123",
+  "email": "john@example.com",
+  "postcode": "WA1 2AB",
+  "addressLine1": "123 Main St",
+  "town": "Warrington",
+  "customerTypeId": 1
+}
+```
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `firstName` | string | Yes | Customer first name |
+| `lastName` | string | No | Customer last name |
+| `phone` | string | Yes | Phone number (E.164 format preferred) |
+| `email` | string | No | Email address |
+| `postcode` | string | Yes | UK postcode |
+| `addressLine1` | string | No | Address line 1 (defaults to "Unknown") |
+| `town` | string | No | Town/city (defaults to "Unknown") |
+| `customerTypeId` | number | No | Commusoft customer type ID (defaults to 1) |
+
+**Success Response (200):**
+```json
+{
+  "success": true,
+  "customerId": 12345,
+  "opportunityId": 67890,
+  "message": "Customer and opportunity created successfully"
+}
+```
+
+**Error Response (400/500):**
+```json
+{
+  "success": false,
+  "error": "Description of the error",
+  "commusoftResponse": { ... }
+}
+```

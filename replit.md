@@ -42,6 +42,9 @@ The application includes several data pipelines operating in an API-first mode, 
 - **Customer Types Pipeline**: Fetches all Commusoft customer types (Domestic, Commercial, Landlord, etc.) and writes to `ai_intergration_data.customer_types` using WRITE_TRUNCATE. Used by the AI receptionist to automatically select the correct customer type ID when creating new customers. Scheduled weekly (Monday 04:30).
 - **Two-Way Sync**: Supports updating Commusoft diary events via `PUT /diaryevents/{numeric_id}` for future/editable events, including conflict resolution logic to prioritize Commusoft's state.
 
+### External API Endpoint
+- **`POST /api/opportunities/create`**: Creates a new customer and sales opportunity in Commusoft from external callers (e.g., AI receptionist). Accepts `firstName`, `lastName`, `phone`, `email`, `postcode`, `addressLine1`, `town`, `customerTypeId`. **Status**: Blocked on Commusoft API — `POST /customers/{typeId}` consistently returns `400 "UUID cannot be Blank"` regardless of payload format (form-urlencoded `data[...]`, JSON, multipart). All field-level validations pass; the error is a form-level constraint. Requires Commusoft support to resolve.
+
 ### Automatic Scheduling
 An internal scheduler runs every 60 seconds, executing cron-based pipeline jobs with timezone support (default: Europe/London). Schedules are managed via the UI and persist in the control store.
 

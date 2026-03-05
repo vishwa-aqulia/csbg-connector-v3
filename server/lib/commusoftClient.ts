@@ -211,7 +211,7 @@ export class CommusoftClient {
     this.baseUrlCandidates = buildBaseUrlCandidates(normalized);
   }
 
-  private async ensureUserToken(): Promise<string> {
+  async ensureUserToken(): Promise<string> {
     if (this.auth.mode !== "appToken") {
       throw new Error("ensureUserToken called but auth mode is not appToken");
     }

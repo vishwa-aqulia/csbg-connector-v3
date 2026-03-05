@@ -1953,41 +1953,68 @@ export async function registerRoutes(
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
 
-      // Normalize phone to UK format
       let normalizedPhone = phone.replace(/\D/g, "");
-
       if (normalizedPhone.startsWith("0"))
         normalizedPhone = "44" + normalizedPhone.slice(1);
-
       if (!normalizedPhone.startsWith("44"))
         normalizedPhone = "44" + normalizedPhone;
 
-      normalizedPhone = "+" + normalizedPhone;
+      const countryCode = normalizedPhone.slice(0, 2);
+      const phoneNumber = normalizedPhone.slice(2);
 
-      const customerPayload = {
-        "data[contacts][0][name]": firstName,
-        "data[contacts][0][surname]": lastName || "",
-        "data[contacts][0][telephone]": normalizedPhone,
-        "data[contacts][0][email]": email || "",
+      const { randomUUID } = await import("crypto");
+      const customerUuid = randomUUID();
+      const contactUuid = randomUUID();
+      const phoneUuid = randomUUID();
+      const emailUuid = randomUUID();
+
+      const customerTypeId = req.body.customerTypeId || 1;
+
+      const createPayload: Record<string, any> = {
+        "data[uuid]": customerUuid,
+        "data[contacts][uuid]": contactUuid,
+        "data[contacts][name]": firstName,
+        "data[contacts][surname]": lastName || "",
+        "data[contacts][contactstelephone][0][countrycode]": countryCode,
+        "data[contacts][contactstelephone][0][telephonenumber]": phoneNumber,
+        "data[contacts][contactstelephone][0][uuid]": phoneUuid,
         "data[addressline1]": addressLine1 || "Unknown",
         "data[town]": town || "Unknown",
         "data[postcode]": postcode,
       };
+      if (email) {
+        createPayload["data[contacts][contactsemail][emailaddress]"] = email;
+        createPayload["data[contacts][contactsemail][uuid]"] = emailUuid;
+      }
 
-      console.log("Creating customer:", customerPayload);
+      console.log(`[opportunities] POST customers/${customerTypeId} with UUID ${customerUuid}`);
+      const customerResult = await client.postJson(`customers/${customerTypeId}`, createPayload, true);
 
-      const customer = await client.postJson(
-        "customers/1",
-        customerPayload,
-        true,
-      );
+      const customer = customerResult;
+      console.log(`[opportunities] Customer creation result: success=${customer.success}`);
 
-      const customerId = customer?.data?.id || customer?.id;
+      if (!customer.success) {
+        return res.status(500).json({
+          success: false,
+          error: `Customer creation failed: ${customer.error || "Unknown error"}`,
+          commusoftResponse: customer,
+        });
+      }
+
+      const d = customer.data;
+      const customerId =
+        d?.id || d?.ID || d?.Id ||
+        d?.data?.id || d?.data?.ID ||
+        d?.customer?.id || d?.customer?.ID ||
+        d?.customerId || d?.customer_id ||
+        (typeof d === "number" ? d : null) ||
+        (typeof d === "string" && /^\d+$/.test(d) ? Number(d) : null);
 
       if (!customerId) {
         return res.status(500).json({
           success: false,
-          error: "Customer creation failed",
+          error: "Customer created but could not extract customer ID from response",
+          commusoftResponse: customer,
         });
       }
 
@@ -1995,18 +2022,30 @@ export async function registerRoutes(
         "data[description]": "New Lead",
       };
 
+      console.log(`Creating opportunity for customer ${customerId}...`);
+
       const opportunity = await client.postJson(
         `opportunities/${customerId}`,
         opportunityPayload,
         true,
       );
 
-      const opportunityId = opportunity?.data?.id || opportunity?.id;
+      console.log("Commusoft opportunity response:", JSON.stringify(opportunity, null, 2));
+
+      const od = opportunity.data;
+      const opportunityId =
+        od?.id || od?.ID || od?.Id ||
+        od?.data?.id || od?.data?.ID ||
+        od?.opportunity?.id || od?.opportunityId ||
+        (typeof od === "number" ? od : null) ||
+        (typeof od === "string" && /^\d+$/.test(od) ? Number(od) : null);
 
       res.json({
         success: true,
         customerId,
-        opportunityId,
+        opportunityId: opportunityId || null,
+        customerResponse: customer.data,
+        opportunityResponse: opportunity.data,
       });
     } catch (error: any) {
       console.error("Opportunity create error:", error);

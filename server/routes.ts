@@ -1933,12 +1933,20 @@ export async function registerRoutes(
   app.post("/api/opportunities/create", async (req, res) => {
     try {
 
-      const { firstName, lastName, phone, email, postcode } = req.body;
+      const {
+        firstName,
+        lastName,
+        phone,
+        email,
+        postcode,
+        addressLine1,
+        town
+      } = req.body;
 
-      if (!firstName || !phone) {
+      if (!firstName || !phone || !postcode) {
         return res.status(400).json({
           success: false,
-          error: "firstName and phone are required",
+          error: "firstName, phone and postcode are required"
         });
       }
 
@@ -1946,18 +1954,25 @@ export async function registerRoutes(
       const { getCommusoftClient } = await import("./pipelines");
       const client = getCommusoftClient(settings);
 
-      // Normalize phone
-      const normalizedPhone = phone.replace(/\D/g, "");
+      // Normalize phone to UK format
+      let normalizedPhone = phone.replace(/\D/g, "");
 
-      // Correct Commusoft payload
+      if (normalizedPhone.startsWith("0"))
+        normalizedPhone = "44" + normalizedPhone.slice(1);
+
+      if (!normalizedPhone.startsWith("44"))
+        normalizedPhone = "44" + normalizedPhone;
+
+      normalizedPhone = "+" + normalizedPhone;
+
       const customerPayload = {
-        "data[customer_name]": `${firstName} ${lastName || ""}`,
-        "data[customer_type]": 1,
-        "data[mobile]": normalizedPhone,
-        "data[email]": email || "",
-        "data[address_line_1]": "Unknown",
-        "data[town]": "Unknown",
-        "data[postcode]": postcode || ""
+        "data[contacts][0][name]": firstName,
+        "data[contacts][0][surname]": lastName || "",
+        "data[contacts][0][telephone]": normalizedPhone,
+        "data[contacts][0][email]": email || "",
+        "data[addressline1]": addressLine1 || "Unknown",
+        "data[town]": town || "Unknown",
+        "data[postcode]": postcode
       };
 
       console.log("Creating customer:", customerPayload);
@@ -1968,26 +1983,22 @@ export async function registerRoutes(
         true
       );
 
-      console.log("Commusoft response:", customer);
-
       const customerId = customer?.data?.id || customer?.id;
 
       if (!customerId) {
         return res.status(500).json({
           success: false,
-          error: "Customer creation failed",
+          error: "Customer creation failed"
         });
       }
 
-      // Create opportunity
-      const oppPayload = {
-        "data[description]": "New Lead",
-        "data[customerId]": customerId,
+      const opportunityPayload = {
+        "data[description]": "New Lead"
       };
 
       const opportunity = await client.postJson(
         `opportunities/${customerId}`,
-        oppPayload,
+        opportunityPayload,
         true
       );
 
@@ -1996,7 +2007,7 @@ export async function registerRoutes(
       res.json({
         success: true,
         customerId,
-        opportunityId,
+        opportunityId
       });
 
     } catch (error: any) {
@@ -2004,11 +2015,11 @@ export async function registerRoutes(
 
       res.status(500).json({
         success: false,
-        error: error?.message || "Failed to create opportunity",
+        error: error?.message || "Failed to create opportunity"
       });
     }
   });
-
+  
   // Probe any Commusoft endpoint
   app.post("/api/probe-commusoft", async (req, res) => {
     try {

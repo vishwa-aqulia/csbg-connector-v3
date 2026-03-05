@@ -515,6 +515,7 @@ export class CommusoftClient {
           .filter(([, value]) => value !== undefined && value !== null)
           .map(([key, value]) => key + '=' + encodeURIComponent(String(value)))
           .join('&');
+        console.log('[DEBUG] POST body:', bodyContent);
       } else {
         bodyContent = JSON.stringify(body);
       }

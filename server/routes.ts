@@ -1773,9 +1773,12 @@ export async function registerRoutes(
       (hasCommusoftApiToken && hasCommusoftUserToken) ||
       (hasCommusoftApiToken && hasCommusoftPassword);
 
-    const { hasGoogleDriveCredentials, getGoogleDriveServiceAccountEmail } = await import("./lib/googleDriveClient");
+    const { hasGoogleDriveCredentials, getGoogleDriveServiceAccountEmail } =
+      await import("./lib/googleDriveClient");
     const googleDriveCredentials = hasGoogleDriveCredentials();
-    const googleDriveServiceAccountEmail = googleDriveCredentials ? getGoogleDriveServiceAccountEmail() : null;
+    const googleDriveServiceAccountEmail = googleDriveCredentials
+      ? getGoogleDriveServiceAccountEmail()
+      : null;
 
     res.json({
       settings,
@@ -1800,16 +1803,23 @@ export async function registerRoutes(
   app.post("/api/google-drive/test", async (req, res) => {
     try {
       const settings = await loadSettings();
-      const folderId = req.body?.folderId || settings.googleDrive?.folderId || "";
+      const folderId =
+        req.body?.folderId || settings.googleDrive?.folderId || "";
       if (!folderId) {
-        res.status(400).json({ success: false, error: "No folder ID provided." });
+        res
+          .status(400)
+          .json({ success: false, error: "No folder ID provided." });
         return;
       }
       const { testDriveConnection } = await import("./lib/googleDriveClient");
       const result = await testDriveConnection(folderId);
       res.json(result);
     } catch (err: any) {
-      res.json({ success: false, filesFound: [], error: err?.message || String(err) });
+      res.json({
+        success: false,
+        filesFound: [],
+        error: err?.message || String(err),
+      });
     }
   });
 
@@ -1917,6 +1927,82 @@ export async function registerRoutes(
     } catch (e: any) {
       console.error("Commusoft test failed:", e);
       res.status(400).json({ success: false, error: e?.message || String(e) });
+    }
+  });
+
+  // ============================================================================
+  // Lead Intake → Create Commusoft Customer + Opportunity
+  // ============================================================================
+
+  app.post("/api/opportunities/create", async (req, res) => {
+    try {
+      const { firstName, lastName, phone, email, postcode } = req.body;
+
+      if (!firstName || !phone) {
+        return res.status(400).json({
+          success: false,
+          error: "firstName and phone are required",
+        });
+      }
+
+      const settings = await loadSettings();
+      const { getCommusoftClient } = await import("./pipelines");
+
+      const client = getCommusoftClient(settings);
+
+      // Normalize phone
+      const normalizedPhone = phone.replace(/\D/g, "");
+
+      // Create customer
+      const customerPayload = {
+        "data[firstName]": firstName,
+        "data[lastName]": lastName || "",
+        "data[mobile]": normalizedPhone,
+        "data[email]": email || "",
+        "data[postcode]": postcode || "",
+      };
+
+      const customer = await client.postJson(
+        "customers/1",
+        customerPayload,
+        true,
+      );
+
+      const customerId = customer?.data?.id || customer?.id;
+
+      if (!customerId) {
+        return res.status(500).json({
+          success: false,
+          error: "Customer creation failed",
+        });
+      }
+
+      // Create opportunity
+      const oppPayload = {
+        "data[description]": "New Lead",
+        "data[customerId]": customerId,
+      };
+
+      const opportunity = await client.postJson(
+        `opportunities/${customerId}`,
+        oppPayload,
+        true,
+      );
+
+      const opportunityId = opportunity?.data?.id || opportunity?.id;
+
+      res.json({
+        success: true,
+        customerId,
+        opportunityId,
+      });
+    } catch (error: any) {
+      console.error("Opportunity create error:", error);
+
+      res.status(500).json({
+        success: false,
+        error: error?.message || "Failed to create opportunity",
+      });
     }
   });
 
@@ -2230,7 +2316,11 @@ export async function registerRoutes(
         const next = computeNextRun(sched.cron, sched.timezone);
         if (next) {
           sched.nextRunAt = next.toISOString();
-          await store.upsertSchedule({ ...sched, nextRunAt: sched.nextRunAt, updatedAt: new Date().toISOString() });
+          await store.upsertSchedule({
+            ...sched,
+            nextRunAt: sched.nextRunAt,
+            updatedAt: new Date().toISOString(),
+          });
         }
       }
 

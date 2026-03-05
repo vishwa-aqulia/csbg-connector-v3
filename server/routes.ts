@@ -1939,13 +1939,31 @@ export async function registerRoutes(
         email,
         postcode,
         addressLine1,
+        addressLine2,
         town,
+        source,
+        notes,
+        propertyType,
+        benefitsStatus,
+        currentHeating,
       } = req.body;
+
+      const opportunityTemplateId = req.body.opportunityTemplateId;
+      const pipelineId = req.body.pipelineId;
+      const salesPersonId = req.body.salesPersonId;
+      const customerTypeId = req.body.customerTypeId || 1;
 
       if (!firstName || !phone || !postcode) {
         return res.status(400).json({
           success: false,
           error: "firstName, phone and postcode are required",
+        });
+      }
+
+      if (!opportunityTemplateId || !pipelineId || !salesPersonId) {
+        return res.status(400).json({
+          success: false,
+          error: "opportunityTemplateId, pipelineId and salesPersonId are required",
         });
       }
 
@@ -1967,122 +1985,181 @@ export async function registerRoutes(
           const r = (Math.random() * 16) | 0;
           return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
         });
-      const customerUuid = genUuid();
-      const contactUuid = genUuid();
-      const phoneUuid = genUuid();
-      const emailUuid = genUuid();
 
-      const customerTypeId = req.body.customerTypeId || 1;
+      let customerId: number | null = null;
+      let isExisting = false;
+      let matchedOn: string | null = null;
 
-      const createPayload: Record<string, any> = {
-        "data[uuid]": customerUuid,
-        "data[id]": "",
-        "data[contacts][uuid]": contactUuid,
-        "data[contacts][name]": firstName,
-        "data[contacts][surname]": lastName || "",
-        "data[contacts][contactstelephone][0][countrycode]": countryCode,
-        "data[contacts][contactstelephone][0][telephonenumber]": phoneNumber,
-        "data[contacts][contactstelephone][0][uuid]": phoneUuid,
-        "data[addressline1]": addressLine1 || "Unknown",
-        "data[addressline2]": "",
-        "data[addressline3]": "",
-        "data[town]": town || "Unknown",
-        "data[county]": "",
-        "data[postcode]": postcode,
-      };
-      if (email) {
-        createPayload["data[contacts][contactsemail][emailaddress]"] = email;
-        createPayload["data[contacts][contactsemail][uuid]"] = emailUuid;
+      try {
+        const { BigQuery } = await import("@google-cloud/bigquery");
+        const saJson = process.env.BIGQUERY_SERVICE_ACCOUNT_JSON;
+        if (saJson) {
+          const creds = JSON.parse(saJson);
+          const bq = new BigQuery({ projectId: creds.project_id, credentials: creds });
+          const dataset = settings.bigquery?.pipelines?.customerData?.datasetId || "ai_intergration_data";
+          const table = settings.bigquery?.pipelines?.customerData?.tableId || "customer_data";
+          const fqTable = `\`${creds.project_id}.${dataset}.${table}\``;
+
+          const phoneE164 = `+${normalizedPhone}`;
+          const phonePlain = normalizedPhone;
+
+          const [phoneRows] = await bq.query({
+            query: `SELECT id, name, surname, phone, email, postcode FROM ${fqTable} WHERE phone = @phone OR phone = @phoneE164 LIMIT 1`,
+            params: { phone: phonePlain, phoneE164 },
+          });
+          if (phoneRows.length > 0) {
+            customerId = Number(phoneRows[0].id);
+            isExisting = true;
+            matchedOn = "phone";
+            console.log(`[opportunities] Dedup match on phone: customerId=${customerId}`);
+          }
+
+          if (!customerId && email) {
+            const [emailRows] = await bq.query({
+              query: `SELECT id, name, surname, phone, email, postcode FROM ${fqTable} WHERE LOWER(email) = LOWER(@email) LIMIT 1`,
+              params: { email },
+            });
+            if (emailRows.length > 0) {
+              customerId = Number(emailRows[0].id);
+              isExisting = true;
+              matchedOn = "email";
+              console.log(`[opportunities] Dedup match on email: customerId=${customerId}`);
+            }
+          }
+
+          if (!customerId && lastName) {
+            const [pcRows] = await bq.query({
+              query: `SELECT id, name, surname, phone, email, postcode FROM ${fqTable} WHERE UPPER(REPLACE(postcode,' ','')) = UPPER(REPLACE(@postcode,' ','')) AND LOWER(surname) = LOWER(@surname) LIMIT 1`,
+              params: { postcode, surname: lastName },
+            });
+            if (pcRows.length > 0) {
+              customerId = Number(pcRows[0].id);
+              isExisting = true;
+              matchedOn = "postcode_surname";
+              console.log(`[opportunities] Dedup match on postcode+surname: customerId=${customerId}`);
+            }
+          }
+        }
+      } catch (bqErr: any) {
+        console.warn(`[opportunities] BigQuery dedup failed (proceeding to create): ${bqErr.message}`);
       }
-
-      console.log(
-        `[opportunities] UUIDs — customer:${customerUuid} contact:${contactUuid} phone:${phoneUuid}`,
-      );
-
-      console.log(
-        `[opportunities] POST customers/${customerTypeId} with UUID ${customerUuid}`,
-      );
-      const customerResult = await client.postJson(
-        `customers/${customerTypeId}`,
-        createPayload,
-        true,
-      );
-
-      const customer = customerResult;
-      console.log(
-        `[opportunities] Customer creation result: success=${customer.success}`,
-      );
-
-      if (!customer.success) {
-        return res.status(500).json({
-          success: false,
-          error: `Customer creation failed: ${customer.error || "Unknown error"}`,
-          commusoftResponse: customer,
-        });
-      }
-
-      const d = customer.data;
-      const customerId =
-        d?.id ||
-        d?.ID ||
-        d?.Id ||
-        d?.data?.id ||
-        d?.data?.ID ||
-        d?.customer?.id ||
-        d?.customer?.ID ||
-        d?.customerId ||
-        d?.customer_id ||
-        (typeof d === "number" ? d : null) ||
-        (typeof d === "string" && /^\d+$/.test(d) ? Number(d) : null);
 
       if (!customerId) {
-        return res.status(500).json({
-          success: false,
-          error:
-            "Customer created but could not extract customer ID from response",
-          commusoftResponse: customer,
-        });
+        const customerUuid = genUuid();
+        const contactUuid = genUuid();
+        const phoneUuid = genUuid();
+        const emailUuid = genUuid();
+
+        const createPayload: Record<string, any> = {
+          "customertype[uuid]": customerUuid,
+          "customertype[contacts][uuid]": contactUuid,
+          "customertype[contacts][name]": firstName,
+          "customertype[contacts][surname]": lastName || "",
+          "customertype[contacts][contactstelephone][0][countrycode]": countryCode,
+          "customertype[contacts][contactstelephone][0][telephonenumber]": phoneNumber,
+          "customertype[contacts][contactstelephone][1][countrycode]": countryCode,
+          "customertype[contacts][contactstelephone][1][telephonenumber]": "",
+          "customertype[addressline1]": addressLine1 || "Unknown",
+          "customertype[addressline2]": addressLine2 || "",
+          "customertype[town]": town || "",
+          "customertype[postcode]": postcode,
+        };
+        if (email) {
+          createPayload["customertype[contacts][contactsemail][emailaddress]"] = email;
+        }
+
+        console.log(`[opportunities] Creating customer via POST customers/${customerTypeId} (uuid=${customerUuid})`);
+        const customerResult = await client.postJson(`customers/${customerTypeId}`, createPayload, true);
+
+        if (!customerResult.success) {
+          return res.status(500).json({
+            success: false,
+            error: `Customer creation failed: ${customerResult.error || "Unknown error"}`,
+            commusoftResponse: customerResult,
+          });
+        }
+
+        const d = customerResult.data;
+        customerId =
+          d?.id || d?.ID || d?.Id ||
+          d?.data?.id || d?.data?.ID ||
+          d?.customer?.id || d?.customer?.ID ||
+          d?.customerId || d?.customer_id ||
+          (typeof d === "number" ? d : null) ||
+          (typeof d === "string" && /^\d+$/.test(d) ? Number(d) : null);
+
+        if (!customerId) {
+          const locationHeader = customerResult.data?.location || customerResult.data?.Location;
+          if (locationHeader) {
+            const idMatch = String(locationHeader).match(/\/(\d+)$/);
+            if (idMatch) customerId = Number(idMatch[1]);
+          }
+        }
+
+        if (!customerId) {
+          return res.status(500).json({
+            success: false,
+            error: "Customer created but could not extract customer ID from response",
+            commusoftResponse: customerResult,
+          });
+        }
+
+        matchedOn = "none";
+        console.log(`[opportunities] New customer created: customerId=${customerId}`);
       }
 
-      const opportunityPayload = {
-        "data[description]": "New Lead",
+      const oppUuid = genUuid();
+      const oppNotes = [
+        notes || "",
+        source ? `Source: ${source}` : "",
+        propertyType ? `Property: ${propertyType}` : "",
+        currentHeating ? `Current heating: ${currentHeating}` : "",
+        benefitsStatus ? `Benefits: ${benefitsStatus}` : "",
+      ].filter(Boolean).join("\n");
+
+      const opportunityPayload: Record<string, any> = {
+        "opportunityTemplate": String(opportunityTemplateId),
+        "salesPerson": String(salesPersonId),
+        "pipeline": String(pipelineId),
+        "uuid": oppUuid,
       };
+      if (oppNotes) {
+        opportunityPayload["opportunityNotes"] = oppNotes;
+      }
 
-      console.log(`Creating opportunity for customer ${customerId}...`);
-
-      const opportunity = await client.postJson(
-        `opportunities/${customerId}`,
-        opportunityPayload,
-        true,
-      );
-
-      console.log(
-        "Commusoft opportunity response:",
-        JSON.stringify(opportunity, null, 2),
-      );
+      console.log(`[opportunities] Creating opportunity for customer ${customerId} (uuid=${oppUuid})`);
+      const opportunity = await client.postJson(`opportunities/${customerId}`, opportunityPayload, true);
 
       const od = opportunity.data;
       const opportunityId =
-        od?.id ||
-        od?.ID ||
-        od?.Id ||
-        od?.data?.id ||
-        od?.data?.ID ||
-        od?.opportunity?.id ||
-        od?.opportunityId ||
+        od?.id || od?.ID || od?.Id ||
+        od?.data?.id || od?.data?.ID ||
+        od?.opportunity?.id || od?.opportunityId ||
         (typeof od === "number" ? od : null) ||
         (typeof od === "string" && /^\d+$/.test(od) ? Number(od) : null);
+
+      if (!opportunity.success) {
+        return res.status(500).json({
+          success: false,
+          error: `Customer ${isExisting ? "found" : "created"} (id=${customerId}) but opportunity creation failed: ${opportunity.error || "Unknown error"}`,
+          customerId,
+          isExisting,
+          matchedOn,
+          commusoftResponse: opportunity,
+        });
+      }
+
+      console.log(`[opportunities] Success: customerId=${customerId}, opportunityId=${opportunityId}, isExisting=${isExisting}, matchedOn=${matchedOn}`);
 
       res.json({
         success: true,
         customerId,
         opportunityId: opportunityId || null,
-        customerResponse: customer.data,
-        opportunityResponse: opportunity.data,
+        isExisting,
+        matchedOn,
       });
     } catch (error: any) {
-      console.error("Opportunity create error:", error);
-
+      console.error("[opportunities] Error:", error);
       res.status(500).json({
         success: false,
         error: error?.message || "Failed to create opportunity",

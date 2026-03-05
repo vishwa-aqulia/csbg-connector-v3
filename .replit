@@ -4,7 +4,7 @@ hidden = [".config", ".git", "generated-icon.png", "node_modules", "dist"]
 
 [nix]
 channel = "stable-24_05"
-packages = ["unzip", "jq", "lsof"]
+packages = ["unzip", "jq", "lsof", "iproute2", "psmisc"]
 
 [[ports]]
 localPort = 5000

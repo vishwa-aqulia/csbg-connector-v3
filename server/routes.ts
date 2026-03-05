@@ -1930,12 +1930,9 @@ export async function registerRoutes(
     }
   });
 
-  // ============================================================================
-  // Lead Intake → Create Commusoft Customer + Opportunity
-  // ============================================================================
-
   app.post("/api/opportunities/create", async (req, res) => {
     try {
+
       const { firstName, lastName, phone, email, postcode } = req.body;
 
       if (!firstName || !phone) {
@@ -1947,26 +1944,31 @@ export async function registerRoutes(
 
       const settings = await loadSettings();
       const { getCommusoftClient } = await import("./pipelines");
-
       const client = getCommusoftClient(settings);
 
       // Normalize phone
       const normalizedPhone = phone.replace(/\D/g, "");
 
-      // Create customer
+      // Correct Commusoft payload
       const customerPayload = {
-        "data[firstName]": firstName,
-        "data[lastName]": lastName || "",
+        "data[customer_name]": `${firstName} ${lastName || ""}`,
+        "data[customer_type]": 1,
         "data[mobile]": normalizedPhone,
         "data[email]": email || "",
-        "data[postcode]": postcode || "",
+        "data[address_line_1]": "Unknown",
+        "data[town]": "Unknown",
+        "data[postcode]": postcode || ""
       };
+
+      console.log("Creating customer:", customerPayload);
 
       const customer = await client.postJson(
         "customers/1",
         customerPayload,
-        true,
+        true
       );
+
+      console.log("Commusoft response:", customer);
 
       const customerId = customer?.data?.id || customer?.id;
 
@@ -1986,7 +1988,7 @@ export async function registerRoutes(
       const opportunity = await client.postJson(
         `opportunities/${customerId}`,
         oppPayload,
-        true,
+        true
       );
 
       const opportunityId = opportunity?.data?.id || opportunity?.id;
@@ -1996,6 +1998,7 @@ export async function registerRoutes(
         customerId,
         opportunityId,
       });
+
     } catch (error: any) {
       console.error("Opportunity create error:", error);
 

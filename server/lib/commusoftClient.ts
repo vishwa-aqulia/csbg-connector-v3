@@ -509,13 +509,12 @@ export class CommusoftClient {
       
       let bodyContent: string;
       if (useFormData) {
-        const params = new URLSearchParams();
-        for (const [key, value] of Object.entries(body)) {
-          if (value !== undefined && value !== null) {
-            params.append(key, String(value));
-          }
-        }
-        bodyContent = params.toString();
+        // Manual encoding to preserve bracket notation (data[uuid] etc.)
+        // URLSearchParams would encode [ ] as %5B %5D which Commusoft rejects
+        bodyContent = Object.entries(body)
+          .filter(([, value]) => value !== undefined && value !== null)
+          .map(([key, value]) => key + '=' + encodeURIComponent(String(value)))
+          .join('&');
       } else {
         bodyContent = JSON.stringify(body);
       }
@@ -586,13 +585,10 @@ export class CommusoftClient {
       
       let bodyContent: string;
       if (useFormData) {
-        const params = new URLSearchParams();
-        for (const [key, value] of Object.entries(body)) {
-          if (value !== undefined && value !== null) {
-            params.append(key, String(value));
-          }
-        }
-        bodyContent = params.toString();
+        bodyContent = Object.entries(body)
+          .filter(([, value]) => value !== undefined && value !== null)
+          .map(([key, value]) => key + '=' + encodeURIComponent(String(value)))
+          .join('&');
       } else {
         bodyContent = JSON.stringify(body);
       }

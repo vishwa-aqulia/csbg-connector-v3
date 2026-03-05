@@ -1932,7 +1932,6 @@ export async function registerRoutes(
 
   app.post("/api/opportunities/create", async (req, res) => {
     try {
-
       const {
         firstName,
         lastName,
@@ -1940,13 +1939,13 @@ export async function registerRoutes(
         email,
         postcode,
         addressLine1,
-        town
+        town,
       } = req.body;
 
       if (!firstName || !phone || !postcode) {
         return res.status(400).json({
           success: false,
-          error: "firstName, phone and postcode are required"
+          error: "firstName, phone and postcode are required",
         });
       }
 
@@ -1972,7 +1971,7 @@ export async function registerRoutes(
         "data[contacts][0][email]": email || "",
         "data[addressline1]": addressLine1 || "Unknown",
         "data[town]": town || "Unknown",
-        "data[postcode]": postcode
+        "data[postcode]": postcode,
       };
 
       console.log("Creating customer:", customerPayload);
@@ -1980,7 +1979,7 @@ export async function registerRoutes(
       const customer = await client.postJson(
         "customers/1",
         customerPayload,
-        true
+        true,
       );
 
       const customerId = customer?.data?.id || customer?.id;
@@ -1988,18 +1987,18 @@ export async function registerRoutes(
       if (!customerId) {
         return res.status(500).json({
           success: false,
-          error: "Customer creation failed"
+          error: "Customer creation failed",
         });
       }
 
       const opportunityPayload = {
-        "data[description]": "New Lead"
+        "data[description]": "New Lead",
       };
 
       const opportunity = await client.postJson(
         `opportunities/${customerId}`,
         opportunityPayload,
-        true
+        true,
       );
 
       const opportunityId = opportunity?.data?.id || opportunity?.id;
@@ -2007,19 +2006,18 @@ export async function registerRoutes(
       res.json({
         success: true,
         customerId,
-        opportunityId
+        opportunityId,
       });
-
     } catch (error: any) {
       console.error("Opportunity create error:", error);
 
       res.status(500).json({
         success: false,
-        error: error?.message || "Failed to create opportunity"
+        error: error?.message || "Failed to create opportunity",
       });
     }
   });
-  
+
   // Probe any Commusoft endpoint
   app.post("/api/probe-commusoft", async (req, res) => {
     try {

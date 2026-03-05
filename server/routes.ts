@@ -1962,16 +1962,21 @@ export async function registerRoutes(
       const countryCode = normalizedPhone.slice(0, 2);
       const phoneNumber = normalizedPhone.slice(2);
 
-      const { randomUUID } = await import("crypto");
-      const customerUuid = randomUUID();
-      const contactUuid = randomUUID();
-      const phoneUuid = randomUUID();
-      const emailUuid = randomUUID();
+      const genUuid = () =>
+        "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+          const r = (Math.random() * 16) | 0;
+          return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+        });
+      const customerUuid = genUuid();
+      const contactUuid = genUuid();
+      const phoneUuid = genUuid();
+      const emailUuid = genUuid();
 
       const customerTypeId = req.body.customerTypeId || 1;
 
       const createPayload: Record<string, any> = {
         "data[uuid]": customerUuid,
+        "data[id]": "",
         "data[contacts][uuid]": contactUuid,
         "data[contacts][name]": firstName,
         "data[contacts][surname]": lastName || "",
@@ -1979,7 +1984,10 @@ export async function registerRoutes(
         "data[contacts][contactstelephone][0][telephonenumber]": phoneNumber,
         "data[contacts][contactstelephone][0][uuid]": phoneUuid,
         "data[addressline1]": addressLine1 || "Unknown",
+        "data[addressline2]": "",
+        "data[addressline3]": "",
         "data[town]": town || "Unknown",
+        "data[county]": "",
         "data[postcode]": postcode,
       };
       if (email) {
@@ -1987,11 +1995,23 @@ export async function registerRoutes(
         createPayload["data[contacts][contactsemail][uuid]"] = emailUuid;
       }
 
-      console.log(`[opportunities] POST customers/${customerTypeId} with UUID ${customerUuid}`);
-      const customerResult = await client.postJson(`customers/${customerTypeId}`, createPayload, true);
+      console.log(
+        `[opportunities] UUIDs — customer:${customerUuid} contact:${contactUuid} phone:${phoneUuid}`,
+      );
+
+      console.log(
+        `[opportunities] POST customers/${customerTypeId} with UUID ${customerUuid}`,
+      );
+      const customerResult = await client.postJson(
+        `customers/${customerTypeId}`,
+        createPayload,
+        true,
+      );
 
       const customer = customerResult;
-      console.log(`[opportunities] Customer creation result: success=${customer.success}`);
+      console.log(
+        `[opportunities] Customer creation result: success=${customer.success}`,
+      );
 
       if (!customer.success) {
         return res.status(500).json({
@@ -2003,17 +2023,23 @@ export async function registerRoutes(
 
       const d = customer.data;
       const customerId =
-        d?.id || d?.ID || d?.Id ||
-        d?.data?.id || d?.data?.ID ||
-        d?.customer?.id || d?.customer?.ID ||
-        d?.customerId || d?.customer_id ||
+        d?.id ||
+        d?.ID ||
+        d?.Id ||
+        d?.data?.id ||
+        d?.data?.ID ||
+        d?.customer?.id ||
+        d?.customer?.ID ||
+        d?.customerId ||
+        d?.customer_id ||
         (typeof d === "number" ? d : null) ||
         (typeof d === "string" && /^\d+$/.test(d) ? Number(d) : null);
 
       if (!customerId) {
         return res.status(500).json({
           success: false,
-          error: "Customer created but could not extract customer ID from response",
+          error:
+            "Customer created but could not extract customer ID from response",
           commusoftResponse: customer,
         });
       }
@@ -2030,13 +2056,20 @@ export async function registerRoutes(
         true,
       );
 
-      console.log("Commusoft opportunity response:", JSON.stringify(opportunity, null, 2));
+      console.log(
+        "Commusoft opportunity response:",
+        JSON.stringify(opportunity, null, 2),
+      );
 
       const od = opportunity.data;
       const opportunityId =
-        od?.id || od?.ID || od?.Id ||
-        od?.data?.id || od?.data?.ID ||
-        od?.opportunity?.id || od?.opportunityId ||
+        od?.id ||
+        od?.ID ||
+        od?.Id ||
+        od?.data?.id ||
+        od?.data?.ID ||
+        od?.opportunity?.id ||
+        od?.opportunityId ||
         (typeof od === "number" ? od : null) ||
         (typeof od === "string" && /^\d+$/.test(od) ? Number(od) : null);
 

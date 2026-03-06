@@ -1796,34 +1796,68 @@ export async function registerRoutes(
       const lastname = rest.join(" ");
 
       // ==========================================================
-      // 1️⃣ Create Contact
+      // 1️⃣ Find or Create Contact
       // ==========================================================
 
-      const contact = await axios.post(
-        "https://api.hubapi.com/crm/v3/objects/contacts",
-        {
-          properties: {
-            firstname,
-            lastname,
-            phone: customer_mobile,
-            email: customer_email || "",
-            lead_source,
-            customer_type,
-            commusoft_id,
-            fuel_type,
-            survey_type,
+      let contactId;
+
+      // search by email
+      if (customer_email) {
+        const searchResponse = await axios.post(
+          "https://api.hubapi.com/crm/v3/objects/contacts/search",
+          {
+            filterGroups: [
+              {
+                filters: [
+                  {
+                    propertyName: "email",
+                    operator: "EQ",
+                    value: customer_email,
+                  },
+                ],
+              },
+            ],
           },
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${HUBSPOT_TOKEN}`,
-            "Content-Type": "application/json",
+          {
+            headers: {
+              Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+              "Content-Type": "application/json",
+            },
           },
+        );
+
+        if (searchResponse.data.total > 0) {
+          contactId = searchResponse.data.results[0].id;
         }
-      );
+      }
 
-      const contactId = contact.data.id;
+      // create if not found
+      if (!contactId) {
+        const contact = await axios.post(
+          "https://api.hubapi.com/crm/v3/objects/contacts",
+          {
+            properties: {
+              firstname,
+              lastname,
+              phone: customer_mobile,
+              email: customer_email || "",
+              lead_source,
+              customer_type,
+              commusoft_id,
+              fuel_type,
+              survey_type,
+            },
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+              "Content-Type": "application/json",
+            },
+          },
+        );
 
+        contactId = contact.data.id;
+      }
       // ==========================================================
       // 2️⃣ Create Deal
       // ==========================================================
@@ -1834,7 +1868,7 @@ export async function registerRoutes(
           properties: {
             dealname: `${customer_name} Heating Survey`,
             pipeline: "default",
-            dealstage: "appointmentscheduled",
+            dealstage: "lead_in",
             notes: notes || "",
           },
         },
@@ -1843,7 +1877,7 @@ export async function registerRoutes(
             Authorization: `Bearer ${HUBSPOT_TOKEN}`,
             "Content-Type": "application/json",
           },
-        }
+        },
       );
 
       const dealId = deal.data.id;
@@ -1859,7 +1893,7 @@ export async function registerRoutes(
           headers: {
             Authorization: `Bearer ${HUBSPOT_TOKEN}`,
           },
-        }
+        },
       );
 
       res.json({
@@ -1868,7 +1902,10 @@ export async function registerRoutes(
         dealId,
       });
     } catch (error: any) {
-      console.error("Atlas Lead Error:", error?.response?.data || error.message);
+      console.error(
+        "Atlas Lead Error:",
+        error?.response?.data || error.message,
+      );
 
       res.status(500).json({
         error: error?.response?.data || error.message,
@@ -2078,7 +2115,8 @@ export async function registerRoutes(
       if (!opportunityTemplateId || !pipelineId || !salesPersonId) {
         return res.status(400).json({
           success: false,
-          error: "opportunityTemplateId, pipelineId and salesPersonId are required",
+          error:
+            "opportunityTemplateId, pipelineId and salesPersonId are required",
         });
       }
 
@@ -2110,9 +2148,16 @@ export async function registerRoutes(
         const saJson = process.env.BIGQUERY_SERVICE_ACCOUNT_JSON;
         if (saJson) {
           const creds = JSON.parse(saJson);
-          const bq = new BigQuery({ projectId: creds.project_id, credentials: creds });
-          const dataset = settings.bigquery?.pipelines?.customerData?.datasetId || "ai_intergration_data";
-          const table = settings.bigquery?.pipelines?.customerData?.tableId || "customer_data";
+          const bq = new BigQuery({
+            projectId: creds.project_id,
+            credentials: creds,
+          });
+          const dataset =
+            settings.bigquery?.pipelines?.customerData?.datasetId ||
+            "ai_intergration_data";
+          const table =
+            settings.bigquery?.pipelines?.customerData?.tableId ||
+            "customer_data";
           const fqTable = `\`${creds.project_id}.${dataset}.${table}\``;
 
           const phoneE164 = `+${normalizedPhone}`;
@@ -2126,7 +2171,9 @@ export async function registerRoutes(
             customerId = Number(phoneRows[0].id);
             isExisting = true;
             matchedOn = "phone";
-            console.log(`[opportunities] Dedup match on phone: customerId=${customerId}`);
+            console.log(
+              `[opportunities] Dedup match on phone: customerId=${customerId}`,
+            );
           }
 
           if (!customerId && email) {
@@ -2138,7 +2185,9 @@ export async function registerRoutes(
               customerId = Number(emailRows[0].id);
               isExisting = true;
               matchedOn = "email";
-              console.log(`[opportunities] Dedup match on email: customerId=${customerId}`);
+              console.log(
+                `[opportunities] Dedup match on email: customerId=${customerId}`,
+              );
             }
           }
 
@@ -2151,12 +2200,16 @@ export async function registerRoutes(
               customerId = Number(pcRows[0].id);
               isExisting = true;
               matchedOn = "postcode_surname";
-              console.log(`[opportunities] Dedup match on postcode+surname: customerId=${customerId}`);
+              console.log(
+                `[opportunities] Dedup match on postcode+surname: customerId=${customerId}`,
+              );
             }
           }
         }
       } catch (bqErr: any) {
-        console.warn(`[opportunities] BigQuery dedup failed (proceeding to create): ${bqErr.message}`);
+        console.warn(
+          `[opportunities] BigQuery dedup failed (proceeding to create): ${bqErr.message}`,
+        );
       }
 
       if (!customerId) {
@@ -2170,9 +2223,12 @@ export async function registerRoutes(
           "customertype[contacts][uuid]": contactUuid,
           "customertype[contacts][name]": firstName,
           "customertype[contacts][surname]": lastName || "",
-          "customertype[contacts][contactstelephone][0][countrycode]": countryCode,
-          "customertype[contacts][contactstelephone][0][telephonenumber]": phoneNumber,
-          "customertype[contacts][contactstelephone][1][countrycode]": countryCode,
+          "customertype[contacts][contactstelephone][0][countrycode]":
+            countryCode,
+          "customertype[contacts][contactstelephone][0][telephonenumber]":
+            phoneNumber,
+          "customertype[contacts][contactstelephone][1][countrycode]":
+            countryCode,
           "customertype[contacts][contactstelephone][1][telephonenumber]": "",
           "customertype[addressline1]": addressLine1 || "Unknown",
           "customertype[addressline2]": addressLine2 || "",
@@ -2180,11 +2236,18 @@ export async function registerRoutes(
           "customertype[postcode]": postcode,
         };
         if (email) {
-          createPayload["customertype[contacts][contactsemail][emailaddress]"] = email;
+          createPayload["customertype[contacts][contactsemail][emailaddress]"] =
+            email;
         }
 
-        console.log(`[opportunities] Creating customer via POST customers/${customerTypeId} (uuid=${customerUuid})`);
-        const customerResult = await client.postJson(`customers/${customerTypeId}`, createPayload, true);
+        console.log(
+          `[opportunities] Creating customer via POST customers/${customerTypeId} (uuid=${customerUuid})`,
+        );
+        const customerResult = await client.postJson(
+          `customers/${customerTypeId}`,
+          createPayload,
+          true,
+        );
 
         if (!customerResult.success) {
           return res.status(500).json({
@@ -2196,15 +2259,21 @@ export async function registerRoutes(
 
         const d = customerResult.data;
         customerId =
-          d?.id || d?.ID || d?.Id ||
-          d?.data?.id || d?.data?.ID ||
-          d?.customer?.id || d?.customer?.ID ||
-          d?.customerId || d?.customer_id ||
+          d?.id ||
+          d?.ID ||
+          d?.Id ||
+          d?.data?.id ||
+          d?.data?.ID ||
+          d?.customer?.id ||
+          d?.customer?.ID ||
+          d?.customerId ||
+          d?.customer_id ||
           (typeof d === "number" ? d : null) ||
           (typeof d === "string" && /^\d+$/.test(d) ? Number(d) : null);
 
         if (!customerId) {
-          const locationHeader = customerResult.data?.location || customerResult.data?.Location;
+          const locationHeader =
+            customerResult.data?.location || customerResult.data?.Location;
           if (locationHeader) {
             const idMatch = String(locationHeader).match(/\/(\d+)$/);
             if (idMatch) customerId = Number(idMatch[1]);
@@ -2214,13 +2283,16 @@ export async function registerRoutes(
         if (!customerId) {
           return res.status(500).json({
             success: false,
-            error: "Customer created but could not extract customer ID from response",
+            error:
+              "Customer created but could not extract customer ID from response",
             commusoftResponse: customerResult,
           });
         }
 
         matchedOn = "none";
-        console.log(`[opportunities] New customer created: customerId=${customerId}`);
+        console.log(
+          `[opportunities] New customer created: customerId=${customerId}`,
+        );
       }
 
       const oppUuid = genUuid();
@@ -2230,26 +2302,38 @@ export async function registerRoutes(
         propertyType ? `Property: ${propertyType}` : "",
         currentHeating ? `Current heating: ${currentHeating}` : "",
         benefitsStatus ? `Benefits: ${benefitsStatus}` : "",
-      ].filter(Boolean).join("\n");
+      ]
+        .filter(Boolean)
+        .join("\n");
 
       const opportunityPayload: Record<string, any> = {
-        "opportunityTemplate": String(opportunityTemplateId),
-        "salesPerson": String(salesPersonId),
-        "pipeline": String(pipelineId),
-        "uuid": oppUuid,
+        opportunityTemplate: String(opportunityTemplateId),
+        salesPerson: String(salesPersonId),
+        pipeline: String(pipelineId),
+        uuid: oppUuid,
       };
       if (oppNotes) {
         opportunityPayload["opportunityNotes"] = oppNotes;
       }
 
-      console.log(`[opportunities] Creating opportunity for customer ${customerId} (uuid=${oppUuid})`);
-      const opportunity = await client.postJson(`opportunities/${customerId}`, opportunityPayload, true);
+      console.log(
+        `[opportunities] Creating opportunity for customer ${customerId} (uuid=${oppUuid})`,
+      );
+      const opportunity = await client.postJson(
+        `opportunities/${customerId}`,
+        opportunityPayload,
+        true,
+      );
 
       const od = opportunity.data;
       const opportunityId =
-        od?.id || od?.ID || od?.Id ||
-        od?.data?.id || od?.data?.ID ||
-        od?.opportunity?.id || od?.opportunityId ||
+        od?.id ||
+        od?.ID ||
+        od?.Id ||
+        od?.data?.id ||
+        od?.data?.ID ||
+        od?.opportunity?.id ||
+        od?.opportunityId ||
         (typeof od === "number" ? od : null) ||
         (typeof od === "string" && /^\d+$/.test(od) ? Number(od) : null);
 
@@ -2264,7 +2348,9 @@ export async function registerRoutes(
         });
       }
 
-      console.log(`[opportunities] Success: customerId=${customerId}, opportunityId=${opportunityId}, isExisting=${isExisting}, matchedOn=${matchedOn}`);
+      console.log(
+        `[opportunities] Success: customerId=${customerId}, opportunityId=${opportunityId}, isExisting=${isExisting}, matchedOn=${matchedOn}`,
+      );
 
       res.json({
         success: true,

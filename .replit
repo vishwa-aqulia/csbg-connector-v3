@@ -38,17 +38,13 @@ args = "Development"
 task = "workflow.run"
 args = "Build"
 
-[[workflows.workflow.tasks]]
-task = "workflow.run"
-args = "Production"
-
 [[workflows.workflow]]
 name = "Development"
 author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "npm run dev"
+args = "npm run build && NODE_ENV=production node dist/index.cjs"
 waitForPort = 5000
 
 [workflows.workflow.metadata]
@@ -64,18 +60,6 @@ args = "npm run build"
 
 [workflows.workflow.metadata]
 outputType = "console"
-
-[[workflows.workflow]]
-name = "Production"
-author = "agent"
-
-[[workflows.workflow.tasks]]
-task = "shell.exec"
-args = "npm run build && node dist/index.cjs"
-waitForPort = 5000
-
-[workflows.workflow.metadata]
-outputType = "webview"
 
 [userenv]
 

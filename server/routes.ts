@@ -1886,11 +1886,17 @@ export async function registerRoutes(
       // ==========================================================
 
       await axios.put(
-        `https://api.hubapi.com/crm/v4/objects/deals/${dealId}/associations/contacts/${contactId}/1`,
-        {},
+        `https://api.hubapi.com/crm/v4/objects/deals/${dealId}/associations/contacts/${contactId}`,
+        [
+          {
+            associationCategory: "HUBSPOT_DEFINED",
+            associationTypeId: 3,
+          },
+        ],
         {
           headers: {
             Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+            "Content-Type": "application/json",
           },
         },
       );

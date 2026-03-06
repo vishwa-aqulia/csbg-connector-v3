@@ -8,6 +8,7 @@ packages = ["unzip", "jq", "lsof", "iproute2", "psmisc"]
 
 [[ports]]
 localPort = 5000
+externalPort = 5000
 
 [[ports]]
 localPort = 8080

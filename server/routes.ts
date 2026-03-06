@@ -3,6 +3,7 @@ import { type Server } from "http";
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
+import axios from "axios";
 import { loadSettings, saveSettings } from "./lib/settingsStore";
 import {
   PIPELINES,
@@ -1758,6 +1759,120 @@ export async function registerRoutes(
       });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || String(e) });
+    }
+  });
+
+  // ======================================================================
+  // Atlas AI → HubSpot Lead Intake
+  // ======================================================================
+
+  app.post("/api/atlas/lead", async (req, res) => {
+    try {
+      const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN;
+
+      if (!HUBSPOT_TOKEN) {
+        return res.status(500).json({ error: "Missing HUBSPOT_ACCESS_TOKEN" });
+      }
+
+      const {
+        customer_name,
+        customer_mobile,
+        customer_email,
+        survey_type,
+        fuel_type,
+        lead_source,
+        customer_type,
+        commusoft_id,
+        notes,
+      } = req.body;
+
+      if (!customer_name || !customer_mobile) {
+        return res
+          .status(400)
+          .json({ error: "customer_name and customer_mobile required" });
+      }
+
+      const [firstname, ...rest] = customer_name.split(" ");
+      const lastname = rest.join(" ");
+
+      // ==========================================================
+      // 1️⃣ Create Contact
+      // ==========================================================
+
+      const contact = await axios.post(
+        "https://api.hubapi.com/crm/v3/objects/contacts",
+        {
+          properties: {
+            firstname,
+            lastname,
+            phone: customer_mobile,
+            email: customer_email || "",
+            lead_source,
+            customer_type,
+            commusoft_id,
+            fuel_type,
+            survey_type,
+          },
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      const contactId = contact.data.id;
+
+      // ==========================================================
+      // 2️⃣ Create Deal
+      // ==========================================================
+
+      const deal = await axios.post(
+        "https://api.hubapi.com/crm/v3/objects/deals",
+        {
+          properties: {
+            dealname: `${customer_name} Heating Survey`,
+            pipeline: "default",
+            dealstage: "appointmentscheduled",
+            notes: notes || "",
+          },
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      const dealId = deal.data.id;
+
+      // ==========================================================
+      // 3️⃣ Associate Contact + Deal
+      // ==========================================================
+
+      await axios.put(
+        `https://api.hubapi.com/crm/v4/objects/deals/${dealId}/associations/contacts/${contactId}/1`,
+        {},
+        {
+          headers: {
+            Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+          },
+        }
+      );
+
+      res.json({
+        success: true,
+        contactId,
+        dealId,
+      });
+    } catch (error: any) {
+      console.error("Atlas Lead Error:", error?.response?.data || error.message);
+
+      res.status(500).json({
+        error: error?.response?.data || error.message,
+      });
     }
   });
 

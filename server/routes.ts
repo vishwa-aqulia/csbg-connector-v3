@@ -1918,6 +1918,31 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/hubspot/deal-stage-change", async (req, res) => {
+    try {
+      const events = req.body;
+
+      for (const event of events) {
+        if (
+          event.propertyName === "dealstage" &&
+          event.propertyValue === "4980711626"
+        ) {
+          const dealId = event.objectId;
+
+          console.log("Deal moved to WON:", dealId);
+
+          // TODO:
+          // Create Commusoft job here
+        }
+      }
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Webhook error:", error);
+      res.status(500).json({ error: "Webhook failed" });
+    }
+  });
+
   // Settings (non-sensitive)
   app.get("/api/settings", async (_req, res) => {
     const settings = await loadSettings();

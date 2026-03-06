@@ -61,20 +61,21 @@ app.use((req, res, next) => {
 // All heavy modules (routes, BigQuery, Vite) are loaded dynamically below so
 // tsx does not need to compile them before the port opens.
 const port = parseInt(process.env.PORT || "5000", 10);
-httpServer.listen(
-  {
-    port,
-    host: "0.0.0.0",
-    reusePort: true,
-  },
-  () => {
-    log(`serving on port ${port}`);
-  },
-);
-
 (async () => {
   const { registerRoutes } = await import("./routes");
+
   await registerRoutes(httpServer, app);
+
+  httpServer.listen(
+    {
+      port,
+      host: "0.0.0.0",
+      reusePort: true,
+    },
+    () => {
+      log(`serving on port ${port}`);
+    },
+  );
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

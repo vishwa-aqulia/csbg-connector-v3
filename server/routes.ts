@@ -1921,28 +1921,79 @@ export async function registerRoutes(
   app.post("/api/hubspot/deal-stage-change", async (req, res) => {
     try {
       const events = req.body;
+      const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN;
 
       for (const event of events) {
         if (
-          event.propertyName === "dealstage" &&
-          event.propertyValue === "4980711626"
+          event.subscriptionType === "deal.propertyChange" &&
+          event.propertyName === "dealstage"
         ) {
           const dealId = event.objectId;
+          const stageValue = event.propertyValue;
 
-          console.log("Deal moved to WON:", dealId);
+          console.log("Deal stage changed:", dealId, stageValue);
 
-          // TODO:
-          // Create Commusoft job here
+          // WON stage ID
+          if (stageValue === "4980711626") {
+            console.log("Deal WON detected:", dealId);
+
+            // 1️⃣ Fetch deal details
+            const deal = await axios.get(
+              `https://api.hubapi.com/crm/v3/objects/deals/${dealId}`,
+              {
+                headers: {
+                  Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+                },
+              },
+            );
+
+            const dealData = deal.data.properties;
+            console.log("Deal data:", dealData);
+
+            // 2️⃣ Fetch associated contact
+            const associations = await axios.get(
+              `https://api.hubapi.com/crm/v4/objects/deals/${dealId}/associations/contacts`,
+              {
+                headers: {
+                  Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+                },
+              },
+            );
+
+            const contactId = associations.data.results[0].toObjectId;
+            console.log("Contact ID:", contactId);
+
+            // 3️⃣ Fetch contact details
+            const contact = await axios.get(
+              `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
+              {
+                headers: {
+                  Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+                },
+              },
+            );
+
+            const contactData = contact.data.properties;
+            console.log("Contact data:", contactData);
+
+            // 🔜 NEXT STEP
+            // Create Commusoft customer / job here
+          }
         }
       }
 
       res.json({ success: true });
-    } catch (error) {
-      console.error("Webhook error:", error);
-      res.status(500).json({ error: "Webhook failed" });
+    } catch (error: any) {
+      console.error(
+        "HubSpot webhook error:",
+        error?.response?.data || error.message,
+      );
+
+      res.status(500).json({
+        error: error?.response?.data || error.message,
+      });
     }
   });
-
   // Settings (non-sensitive)
   app.get("/api/settings", async (_req, res) => {
     const settings = await loadSettings();

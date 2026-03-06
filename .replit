@@ -9,6 +9,10 @@ packages = ["unzip", "jq", "lsof", "iproute2", "psmisc"]
 [[ports]]
 localPort = 5000
 
+[[ports]]
+localPort = 8080
+externalPort = 80
+
 [env]
 PORT = "5000"
 
@@ -45,7 +49,7 @@ author = "agent"
 [[workflows.workflow.tasks]]
 task = "shell.exec"
 args = "npm run dev"
-waitForPort = 5000
+waitForPort = 8080
 
 [workflows.workflow.metadata]
 outputType = "webview"
@@ -67,8 +71,13 @@ author = "agent"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "node dist/index.cjs"
-waitForPort = 5000
+args = "npm run build && node dist/index.cjs"
+waitForPort = 8080
 
 [workflows.workflow.metadata]
 outputType = "webview"
+
+[userenv]
+
+[userenv.shared]
+PORT = "8080"

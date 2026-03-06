@@ -1867,9 +1867,8 @@ export async function registerRoutes(
         {
           properties: {
             dealname: `${customer_name} Heating Survey`,
-            pipeline: "default",
-            dealstage: "lead_in",
-            notes: notes || "",
+            pipeline: "3623333093",
+            dealstage: "4980711621",
           },
         },
         {

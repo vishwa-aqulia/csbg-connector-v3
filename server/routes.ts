@@ -1833,6 +1833,26 @@ export async function registerRoutes(
 
       // create if not found
       if (!contactId) {
+
+        // Map Atlas values to HubSpot allowed options
+        const surveyTypeMap: Record<string, string> = {
+          Boiler: "Home",
+          Heating: "Home",
+          Home: "Home",
+          Video: "Video"
+        };
+
+        const customerTypeMap: Record<string, string> = {
+          Homeowner: "new",
+          Tenant: "new",
+          Landlord: "new",
+          Existing: "existing",
+          New: "new"
+        };
+
+        const mappedSurveyType = surveyTypeMap[survey_type] || "Home";
+        const mappedCustomerType = customerTypeMap[customer_type] || "new";
+
         const contact = await axios.post(
           "https://api.hubapi.com/crm/v3/objects/contacts",
           {
@@ -1842,10 +1862,10 @@ export async function registerRoutes(
               phone: customer_mobile,
               email: customer_email || "",
               lead_source,
-              customer_type,
+              customer_type: mappedCustomerType,
               commusoft_id,
               fuel_type,
-              survey_type,
+              survey_type: mappedSurveyType,
             },
           },
           {
@@ -1853,7 +1873,7 @@ export async function registerRoutes(
               Authorization: `Bearer ${HUBSPOT_TOKEN}`,
               "Content-Type": "application/json",
             },
-          },
+          }
         );
 
         contactId = contact.data.id;

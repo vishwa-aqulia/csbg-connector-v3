@@ -2098,7 +2098,66 @@ export async function registerRoutes(
             console.log("Contact data:", contactData);
 
             // 🔜 NEXT STEP
-            // Create Commusoft customer / job here
+            // ==========================================================
+            // 4️⃣ Create Commusoft Job
+            // ==========================================================
+
+            const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL!;
+            const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME!;
+            const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
+            const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
+
+            let commusoftCustomerId = contactData.commusoft_id;
+
+            // If contact does not exist in Commusoft, create it
+            if (!commusoftCustomerId) {
+              console.log("Creating customer in Commusoft...");
+
+              const customer = await axios.post(
+                `${COMMUSOFT_BASE}/customers`,
+                {
+                  name: contactData.firstname,
+                  surname: contactData.lastname,
+                  email: contactData.email,
+                  mobile: contactData.phone,
+                },
+                {
+                  auth: {
+                    username: COMMUSOFT_USERNAME,
+                    password: COMMUSOFT_PASSWORD,
+                  },
+                  headers: {
+                    "X-Auth-Token": COMMUSOFT_TOKEN,
+                  },
+                },
+              );
+
+              commusoftCustomerId = customer.data.id;
+
+              console.log("Commusoft customer created:", commusoftCustomerId);
+            }
+
+            // Create job
+            console.log("Creating Commusoft job...");
+
+            const job = await axios.post(
+              `${COMMUSOFT_BASE}/jobs`,
+              {
+                customerid: commusoftCustomerId,
+                description: dealData.dealname,
+              },
+              {
+                auth: {
+                  username: COMMUSOFT_USERNAME,
+                  password: COMMUSOFT_PASSWORD,
+                },
+                headers: {
+                  "X-Auth-Token": COMMUSOFT_TOKEN,
+                },
+              },
+            );
+
+            console.log("Commusoft job created:", job.data);
           }
         }
       }

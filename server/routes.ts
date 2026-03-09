@@ -1797,7 +1797,9 @@ export async function registerRoutes(
           postcode,
           address_line1
         FROM \`${BIGQUERY_PROJECT_ID}.${BIGQUERY_DATASET_ID}.customer_data\`
-        WHERE REGEXP_REPLACE(primary_phone, r'[^0-9]', '') = @phone
+        WHERE
+          REGEXP_REPLACE(primary_phone, r'[^0-9]', '') = @phone
+          OR REGEXP_REPLACE(phone_numbers, r'[^0-9]', '') = @phone
         LIMIT 1
       `;
 

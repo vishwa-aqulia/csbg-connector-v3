@@ -2114,7 +2114,7 @@ export async function registerRoutes(
               console.log("Creating customer in Commusoft...");
 
               const customer = await axios.post(
-                `${COMMUSOFT_BASE}/customer`,
+                `${COMMUSOFT_BASE}/v1/customers`,
                 {
                   name: contactData.firstname,
                   surname: contactData.lastname,
@@ -2242,7 +2242,7 @@ export async function registerRoutes(
         console.log("Creating customer in Commusoft...");
 
         const customer = await axios.post(
-          `${COMMUSOFT_BASE}/customer`,
+          `${COMMUSOFT_BASE}/v1/customers`,
           {
             name: contactData.firstname || "Unknown",
             surname: contactData.lastname || "Customer",
@@ -2293,7 +2293,7 @@ export async function registerRoutes(
       console.log("Creating Commusoft diary event...");
 
       const diaryEvent = await axios.post(
-        `${COMMUSOFT_BASE}/diaryevents`,
+        `${COMMUSOFT_BASE}/v1/diaryevents`,
         {
           customerid: commusoftCustomerId,
           startdatetime: startDate,

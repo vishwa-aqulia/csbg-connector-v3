@@ -1788,19 +1788,19 @@ export async function registerRoutes(
       }
 
       const query = `
-        SELECT
-          customer_id,
-          first_name,
-          last_name,
-          primary_phone,
-          email,
-          postcode,
-          address_line1
-        FROM \`${BIGQUERY_PROJECT_ID}.${BIGQUERY_DATASET_ID}.customer_data\`
-        WHERE
-          REGEXP_REPLACE(primary_phone, r'[^0-9]', '') = @phone
-          OR REGEXP_REPLACE(phone_numbers, r'[^0-9]', '') = @phone
-        LIMIT 1
+      SELECT
+        customer_id,
+        first_name,
+        last_name,
+        primary_phone,
+        email,
+        postcode,
+        address_line1
+      FROM \`aquila-479614.ai_intergration_data.customer_data\`
+      WHERE
+        REGEXP_REPLACE(primary_phone, r'[^0-9]', '') LIKE CONCAT('%', RIGHT(@phone,10))
+        OR REGEXP_REPLACE(phone_numbers, r'[^0-9]', '') LIKE CONCAT('%', RIGHT(@phone,10))
+      LIMIT 1
       `;
 
       const [rows] = await bq.query({

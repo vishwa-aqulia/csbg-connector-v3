@@ -2181,27 +2181,38 @@ export async function registerRoutes(
 
   app.post("/api/hubspot/meeting-booked", async (req, res) => {
     try {
-      const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN;
+      const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN!;
+      const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL!;
+      const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME!;
+      const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
+      const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
 
-      const event = req.body;
+      const { contactId, startTime, endTime } = req.body;
 
-      console.log("Meeting webhook received:", event);
+      console.log("Meeting webhook received:", req.body);
 
-      const contactId = event.contactId;
-      const start = event.startTime;
-      const end = event.endTime;
+      // ----------------------------------------------------------
+      // Validate incoming data
+      // ----------------------------------------------------------
 
-      if (!contactId || !start || !end) {
+      if (!contactId || !startTime || !endTime) {
         return res.status(400).json({
           error: "Missing required meeting data",
         });
       }
-  
-      // ==========================================================
-      // 1️⃣ Fetch contact details from HubSpot
-      // ==========================================================
 
-      const contact = await axios.get(
+      // ----------------------------------------------------------
+      // Convert timestamps → ISO format (Commusoft requirement)
+      // ----------------------------------------------------------
+
+      const startDate = new Date(Number(startTime)).toISOString();
+      const endDate = new Date(Number(endTime)).toISOString();
+
+      // ----------------------------------------------------------
+      // 1️⃣ Fetch contact from HubSpot
+      // ----------------------------------------------------------
+
+      const contactResponse = await axios.get(
         `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
         {
           headers: {
@@ -2210,84 +2221,78 @@ export async function registerRoutes(
         },
       );
 
-      const contactData = contact.data.properties;
+      const contactData = contactResponse.data.properties;
 
-      console.log("Meeting contact data:", contactData);
+      console.log("HubSpot contact data:", contactData);
 
-      // ==========================================================
+      // ----------------------------------------------------------
       // 2️⃣ Ensure Commusoft customer exists
-      // ==========================================================
-
-      const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL!;
-      const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME!;
-      const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
-      const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
+      // ----------------------------------------------------------
 
       let commusoftCustomerId = contactData.commusoft_id;
 
       if (!commusoftCustomerId) {
+        console.log("Creating Commusoft customer...");
 
-        console.log("Creating customer in Commusoft for meeting...");
-
-        const customer = await axios.post(
+        const customerResponse = await axios.post(
           `${COMMUSOFT_BASE}/customers`,
           {
             name: contactData.firstname || "Unknown",
             surname: contactData.lastname || "Customer",
             email: contactData.email || "",
             mobile: contactData.phone || "",
-            settings_clientbranchesid: 1
+            settings_clientbranchesid: 1,
           },
           {
             auth: {
               username: COMMUSOFT_USERNAME,
-              password: COMMUSOFT_PASSWORD
+              password: COMMUSOFT_PASSWORD,
             },
             headers: {
               "X-Auth-Token": COMMUSOFT_TOKEN,
-              "Content-Type": "application/json"
-            }
-          }
+              "Content-Type": "application/json",
+            },
+          },
         );
 
-        commusoftCustomerId = customer.data.id;
+        commusoftCustomerId = customerResponse.data.id;
 
         console.log("Commusoft customer created:", commusoftCustomerId);
 
         // ----------------------------------------------------------
-        // Save Commusoft ID back to HubSpot contact
+        // Save Commusoft ID back to HubSpot
         // ----------------------------------------------------------
 
         await axios.patch(
           `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
           {
             properties: {
-              commusoft_id: commusoftCustomerId
-            }
+              commusoft_id: commusoftCustomerId,
+            },
           },
           {
             headers: {
               Authorization: `Bearer ${HUBSPOT_TOKEN}`,
-              "Content-Type": "application/json"
-            }
-          }
+              "Content-Type": "application/json",
+            },
+          },
         );
 
         console.log("Commusoft ID saved to HubSpot contact");
       }
 
-      // ==========================================================
+      // ----------------------------------------------------------
       // 3️⃣ Create Commusoft diary event
-      // ==========================================================
+      // ----------------------------------------------------------
 
       console.log("Creating Commusoft diary event...");
 
-      const diaryEvent = await axios.post(
+      const diaryEventResponse = await axios.post(
         `${COMMUSOFT_BASE}/diaryevents`,
         {
           customerid: commusoftCustomerId,
-          startdatetime: start,
-          enddatetime: end,
+          startdatetime: startDate,
+          enddatetime: endDate,
           description: "Heating Survey Appointment",
         },
         {
@@ -2297,15 +2302,16 @@ export async function registerRoutes(
           },
           headers: {
             "X-Auth-Token": COMMUSOFT_TOKEN,
+            "Content-Type": "application/json",
           },
         },
       );
 
-      console.log("Commusoft diary event created:", diaryEvent.data);
+      console.log("Commusoft diary event created:", diaryEventResponse.data);
 
-      res.json({
+      return res.json({
         success: true,
-        diaryEvent: diaryEvent.data,
+        diaryEvent: diaryEventResponse.data,
       });
     } catch (error: any) {
       console.error(
@@ -2313,11 +2319,12 @@ export async function registerRoutes(
         error?.response?.data || error.message,
       );
 
-      res.status(500).json({
+      return res.status(500).json({
         error: error?.response?.data || error.message,
       });
     }
   });
+
   // Settings (non-sensitive)
   app.get("/api/settings", async (_req, res) => {
     const settings = await loadSettings();

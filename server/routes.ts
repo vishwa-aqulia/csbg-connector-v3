@@ -2128,6 +2128,7 @@ export async function registerRoutes(
                   },
                   headers: {
                     "X-Auth-Token": COMMUSOFT_TOKEN,
+                    "Content-Type": "application/json",
                   },
                 },
               );
@@ -2153,6 +2154,7 @@ export async function registerRoutes(
                 },
                 headers: {
                   "X-Auth-Token": COMMUSOFT_TOKEN,
+                  "Content-Type": "application/json",
                 },
               },
             );

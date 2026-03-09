@@ -1763,6 +1763,74 @@ export async function registerRoutes(
   });
 
   // ======================================================================
+  // Customer Lookup (Atlas → before conversation)
+  // ======================================================================
+
+  app.get("/api/customer-lookup", async (req, res) => {
+    try {
+      const phone = String(req.query.phone || "");
+
+      if (!phone) {
+        return res.status(400).json({ error: "phone parameter required" });
+      }
+
+      const normalizedPhone = phone.replace(/\D/g, "");
+
+      const settings = await loadSettings();
+      const bq = getBigQuery(settings);
+
+      if (!bq) {
+        return res.json({
+          customer_type: "new",
+        });
+      }
+
+      const query = `
+        SELECT
+          id,
+          name,
+          surname,
+          phone,
+          email,
+          postcode,
+          addressline1
+        FROM \`${BIGQUERY_PROJECT_ID}.${BIGQUERY_DATASET_ID}.customer_data\`
+        WHERE REGEXP_REPLACE(phone, r'[^0-9]', '') = @phone
+        LIMIT 1
+      `;
+
+      const [rows] = await bq.query({
+        query,
+        params: { phone: normalizedPhone },
+      });
+
+      if (!rows || rows.length === 0) {
+        return res.json({
+          customer_type: "new",
+        });
+      }
+
+      const customer = rows[0];
+
+      res.json({
+        customer_type: "existing",
+        commusoft_id: customer.id,
+        first_name: customer.name,
+        last_name: customer.surname,
+        email: customer.email,
+        postcode: customer.postcode,
+        address: customer.addressline1,
+      });
+    } catch (error: any) {
+      console.error("Customer lookup error:", error.message);
+
+      res.json({
+        customer_type: "new",
+      });
+    }
+  });
+
+  // ======================================================================
   // Atlas AI → HubSpot Lead Intake
   // ======================================================================
 
@@ -1786,6 +1854,12 @@ export async function registerRoutes(
         notes,
       } = req.body;
 
+      console.log("[Atlas Lead Incoming]", {
+        name: customer_name,
+        phone: customer_mobile,
+        email: customer_email,
+      });
+
       if (!customer_name || !customer_mobile) {
         return res
           .status(400)
@@ -1801,22 +1875,39 @@ export async function registerRoutes(
 
       let contactId;
 
-      // search by email
+      // search existing contact by email OR phone
+      const filterGroups: any[] = [];
+
       if (customer_email) {
+        filterGroups.push({
+          filters: [
+            {
+              propertyName: "email",
+              operator: "EQ",
+              value: customer_email,
+            },
+          ],
+        });
+      }
+
+      if (customer_mobile) {
+        filterGroups.push({
+          filters: [
+            {
+              propertyName: "phone",
+              operator: "EQ",
+              value: customer_mobile,
+            },
+          ],
+        });
+      }
+
+      if (filterGroups.length > 0) {
         const searchResponse = await axios.post(
           "https://api.hubapi.com/crm/v3/objects/contacts/search",
           {
-            filterGroups: [
-              {
-                filters: [
-                  {
-                    propertyName: "email",
-                    operator: "EQ",
-                    value: customer_email,
-                  },
-                ],
-              },
-            ],
+            filterGroups,
+            limit: 1,
           },
           {
             headers: {
@@ -1828,18 +1919,17 @@ export async function registerRoutes(
 
         if (searchResponse.data.total > 0) {
           contactId = searchResponse.data.results[0].id;
+          console.log("Duplicate HubSpot contact found:", contactId);
         }
       }
-
-      // create if not found
+      //create if not found
       if (!contactId) {
-
         // Map Atlas values to HubSpot allowed options
         const surveyTypeMap: Record<string, string> = {
           Boiler: "Home",
           Heating: "Home",
           Home: "Home",
-          Video: "Video"
+          Video: "Video",
         };
 
         const customerTypeMap: Record<string, string> = {
@@ -1847,7 +1937,7 @@ export async function registerRoutes(
           Tenant: "new",
           Landlord: "new",
           Existing: "existing",
-          New: "new"
+          New: "new",
         };
 
         const mappedSurveyType = surveyTypeMap[survey_type] || "Home";
@@ -1873,7 +1963,7 @@ export async function registerRoutes(
               Authorization: `Bearer ${HUBSPOT_TOKEN}`,
               "Content-Type": "application/json",
             },
-          }
+          },
         );
 
         contactId = contact.data.id;
@@ -1979,6 +2069,14 @@ export async function registerRoutes(
                 },
               },
             );
+
+            if (
+              !associations.data.results ||
+              associations.data.results.length === 0
+            ) {
+              console.log("No contact associated with deal:", dealId);
+              continue;
+            }
 
             const contactId = associations.data.results[0].toObjectId;
             console.log("Contact ID:", contactId);
@@ -2246,70 +2344,123 @@ export async function registerRoutes(
 
       try {
         const { BigQuery } = await import("@google-cloud/bigquery");
+
         const saJson = process.env.BIGQUERY_SERVICE_ACCOUNT_JSON;
+
         if (saJson) {
           const creds = JSON.parse(saJson);
+
           const bq = new BigQuery({
             projectId: creds.project_id,
             credentials: creds,
           });
+
           const dataset =
             settings.bigquery?.pipelines?.customerData?.datasetId ||
             "ai_intergration_data";
+
           const table =
             settings.bigquery?.pipelines?.customerData?.tableId ||
             "customer_data";
+
           const fqTable = `\`${creds.project_id}.${dataset}.${table}\``;
 
-          const phoneE164 = `+${normalizedPhone}`;
-          const phonePlain = normalizedPhone;
+          // --------------------------------------------------
+          // NORMALISE INPUT DATA
+          // --------------------------------------------------
+
+          const cleanPhone = normalizedPhone.replace(/\D/g, "");
+
+          const cleanPostcode = (postcode || "")
+            .toUpperCase()
+            .replace(/\s+/g, "");
+
+          const cleanEmail = (email || "").toLowerCase();
+
+          // --------------------------------------------------
+          // 1️⃣ PHONE MATCH (STRONGEST)
+          // --------------------------------------------------
 
           const [phoneRows] = await bq.query({
-            query: `SELECT id, name, surname, phone, email, postcode FROM ${fqTable} WHERE phone = @phone OR phone = @phoneE164 LIMIT 1`,
-            params: { phone: phonePlain, phoneE164 },
+            query: `
+            SELECT id, name, surname, phone, email, postcode
+            FROM ${fqTable}
+            WHERE REGEXP_REPLACE(phone, r'[^0-9]', '') = @phone
+            LIMIT 1
+            `,
+            params: { phone: cleanPhone },
           });
+
           if (phoneRows.length > 0) {
             customerId = Number(phoneRows[0].id);
             isExisting = true;
             matchedOn = "phone";
+
             console.log(
-              `[opportunities] Dedup match on phone: customerId=${customerId}`,
+              `[opportunities] Dedup match on PHONE → customerId=${customerId}`,
             );
           }
 
-          if (!customerId && email) {
+          // --------------------------------------------------
+          // 2️⃣ EMAIL MATCH
+          // --------------------------------------------------
+
+          if (!customerId && cleanEmail) {
             const [emailRows] = await bq.query({
-              query: `SELECT id, name, surname, phone, email, postcode FROM ${fqTable} WHERE LOWER(email) = LOWER(@email) LIMIT 1`,
-              params: { email },
+              query: `
+              SELECT id, name, surname, phone, email, postcode
+              FROM ${fqTable}
+              WHERE LOWER(email) = @email
+              LIMIT 1
+              `,
+              params: { email: cleanEmail },
             });
+
             if (emailRows.length > 0) {
               customerId = Number(emailRows[0].id);
               isExisting = true;
               matchedOn = "email";
+
               console.log(
-                `[opportunities] Dedup match on email: customerId=${customerId}`,
+                `[opportunities] Dedup match on EMAIL → customerId=${customerId}`,
               );
             }
           }
 
-          if (!customerId && lastName) {
+          // --------------------------------------------------
+          // 3️⃣ POSTCODE + SURNAME MATCH
+          // --------------------------------------------------
+
+          if (!customerId && lastName && cleanPostcode) {
             const [pcRows] = await bq.query({
-              query: `SELECT id, name, surname, phone, email, postcode FROM ${fqTable} WHERE UPPER(REPLACE(postcode,' ','')) = UPPER(REPLACE(@postcode,' ','')) AND LOWER(surname) = LOWER(@surname) LIMIT 1`,
-              params: { postcode, surname: lastName },
+              query: `
+              SELECT id, name, surname, phone, email, postcode
+              FROM ${fqTable}
+              WHERE
+                UPPER(REGEXP_REPLACE(postcode, r'\\s+', '')) = @postcode
+                AND LOWER(surname) = LOWER(@surname)
+              LIMIT 1
+              `,
+              params: {
+                postcode: cleanPostcode,
+                surname: lastName,
+              },
             });
+
             if (pcRows.length > 0) {
               customerId = Number(pcRows[0].id);
               isExisting = true;
               matchedOn = "postcode_surname";
+
               console.log(
-                `[opportunities] Dedup match on postcode+surname: customerId=${customerId}`,
+                `[opportunities] Dedup match on POSTCODE+SURNAME → customerId=${customerId}`,
               );
             }
           }
         }
       } catch (bqErr: any) {
         console.warn(
-          `[opportunities] BigQuery dedup failed (proceeding to create): ${bqErr.message}`,
+          `[opportunities] BigQuery dedup failed (continuing with create): ${bqErr.message}`,
         );
       }
 

@@ -2179,30 +2179,32 @@ export async function registerRoutes(
   // HubSpot Meeting Booked → Create Commusoft Diary Event
   // ======================================================================
 
+  // ======================================================================
+  // HubSpot Meeting Booked → Create Commusoft Diary Event
+  // ======================================================================
+
   app.post("/api/hubspot/meeting-booked", async (req, res) => {
-    console.log("Webhook raw body:", JSON.stringify(req.body, null, 2));
     try {
-      const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN!;
-      const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL!;
-      const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME!;
-      const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
-      const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
+      const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN;
 
-      const event = Array.isArray(req.body) ? req.body[0] : req.body;
-
-      const meetingId = event.objectId;
+      const event = req.body;
 
       console.log("Meeting webhook received:", event);
 
+      const meetingId = event.objectId;
+
       if (!meetingId) {
         return res.status(400).json({
-          error: "Missing meetingId",
+          error: "Missing meeting ID",
         });
       }
 
-      // Fetch meeting details from HubSpot
+      // ==========================================================
+      // 1️⃣ Fetch meeting details from HubSpot
+      // ==========================================================
+
       const meeting = await axios.get(
-        `https://api.hubapi.com/crm/v3/objects/meetings/${meetingId}`,
+        `https://api.hubapi.com/crm/v3/objects/meetings/${meetingId}?properties=hs_meeting_start_time,hs_meeting_end_time`,
         {
           headers: {
             Authorization: `Bearer ${HUBSPOT_TOKEN}`,
@@ -2215,22 +2217,45 @@ export async function registerRoutes(
       const startDate = meetingData.hs_meeting_start_time;
       const endDate = meetingData.hs_meeting_end_time;
 
-      
-
-      if (!startDate || !endDate || !contactId) {
+      if (!startDate || !endDate) {
         return res.status(400).json({
-          error: "Missing meeting details from HubSpot",
+          error: "Meeting start or end time missing",
         });
       }
 
-      console.log("Meeting details:", {
-        contactId,
-        startDate,
-        endDate,
-      });
+      console.log("Meeting times:", startDate, endDate);
 
-      // Fetch contact
-      const contactResponse = await axios.get(
+      // ==========================================================
+      // 2️⃣ Fetch associated contact from meeting
+      // ==========================================================
+
+      const associations = await axios.get(
+        `https://api.hubapi.com/crm/v3/objects/meetings/${meetingId}/associations/contacts`,
+        {
+          headers: {
+            Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+          },
+        },
+      );
+
+      if (
+        !associations.data.results ||
+        associations.data.results.length === 0
+      ) {
+        return res.status(400).json({
+          error: "No contact associated with meeting",
+        });
+      }
+
+      const contactId = associations.data.results[0].id;
+
+      console.log("Meeting contactId:", contactId);
+
+      // ==========================================================
+      // 3️⃣ Fetch contact details
+      // ==========================================================
+
+      const contact = await axios.get(
         `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
         {
           headers: {
@@ -2239,19 +2264,36 @@ export async function registerRoutes(
         },
       );
 
-      const contactData = contactResponse.data.properties;
+      const contactData = contact.data.properties;
+
+      console.log("Meeting contact data:", contactData);
+
+      // ==========================================================
+      // 4️⃣ Commusoft credentials
+      // ==========================================================
+
+      const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL!;
+      const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME!;
+      const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
+      const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
 
       let commusoftCustomerId = contactData.commusoft_id;
 
-      // Create customer if missing
+      // ==========================================================
+      // 5️⃣ Create Commusoft customer if not exists
+      // ==========================================================
+
       if (!commusoftCustomerId) {
-        const customerResponse = await axios.post(
+        console.log("Creating customer in Commusoft...");
+
+        const customer = await axios.post(
           `${COMMUSOFT_BASE}/customer`,
           {
-            name: contactData.firstname,
-            surname: contactData.lastname,
-            email: contactData.email,
-            mobile: contactData.phone,
+            name: contactData.firstname || "Unknown",
+            surname: contactData.lastname || "Customer",
+            email: contactData.email || "",
+            mobile: contactData.phone || "",
+            settings_clientbranchesid: 1,
           },
           {
             auth: {
@@ -2260,14 +2302,43 @@ export async function registerRoutes(
             },
             headers: {
               "X-Auth-Token": COMMUSOFT_TOKEN,
+              "Content-Type": "application/json",
             },
           },
         );
 
-        commusoftCustomerId = customerResponse.data.id;
+        commusoftCustomerId = customer.data.id;
+
+        console.log("Commusoft customer created:", commusoftCustomerId);
+
+        // ======================================================
+        // Save commusoft_id back to HubSpot
+        // ======================================================
+
+        await axios.patch(
+          `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
+          {
+            properties: {
+              commusoft_id: commusoftCustomerId,
+            },
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+              "Content-Type": "application/json",
+            },
+          },
+        );
+
+        console.log("Commusoft ID saved to HubSpot contact");
       }
 
-      // Create diary event
+      // ==========================================================
+      // 6️⃣ Create Commusoft diary event
+      // ==========================================================
+
+      console.log("Creating Commusoft diary event...");
+
       const diaryEvent = await axios.post(
         `${COMMUSOFT_BASE}/diaryevents`,
         {
@@ -2283,11 +2354,14 @@ export async function registerRoutes(
           },
           headers: {
             "X-Auth-Token": COMMUSOFT_TOKEN,
+            "Content-Type": "application/json",
           },
         },
       );
 
-      res.json({
+      console.log("Commusoft diary event created:", diaryEvent.data);
+
+      return res.json({
         success: true,
         diaryEvent: diaryEvent.data,
       });
@@ -2297,11 +2371,12 @@ export async function registerRoutes(
         error?.response?.data || error.message,
       );
 
-      res.status(500).json({
+      return res.status(500).json({
         error: error?.response?.data || error.message,
       });
     }
   });
+
   // Settings (non-sensitive)
   app.get("/api/settings", async (_req, res) => {
     const settings = await loadSettings();

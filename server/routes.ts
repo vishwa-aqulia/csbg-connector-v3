@@ -2189,7 +2189,7 @@ export async function registerRoutes(
     try {
       const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN;
 
-      const event = req.body;
+      const event = Array.isArray(req.body) ? req.body[0] : req.body;
 
       console.log("Meeting webhook received:", event);
 
@@ -2301,6 +2301,7 @@ export async function registerRoutes(
           startdatetime: startDate,
           enddatetime: endDate,
           description: "Heating Survey Appointment",
+          resourceid: 1,
         },
         {
           auth: {

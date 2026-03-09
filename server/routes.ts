@@ -1765,15 +1765,17 @@ export async function registerRoutes(
   // ======================================================================
   // Customer Lookup (Atlas → before conversation)
   // ======================================================================
-
   app.get("/api/customer-lookup", async (req, res) => {
     try {
       const phone = String(req.query.phone || "");
 
       if (!phone) {
-        return res.status(400).json({ error: "phone parameter required" });
+        return res.status(400).json({
+          error: "phone parameter required",
+        });
       }
 
+      // normalize phone
       const normalizedPhone = phone.replace(/\D/g, "");
 
       const settings = await loadSettings();
@@ -1787,15 +1789,15 @@ export async function registerRoutes(
 
       const query = `
         SELECT
-          id,
-          name,
-          surname,
-          phone,
+          customer_id,
+          first_name,
+          last_name,
+          primary_phone,
           email,
           postcode,
-          addressline1
+          address_line1
         FROM \`${BIGQUERY_PROJECT_ID}.${BIGQUERY_DATASET_ID}.customer_data\`
-        WHERE REGEXP_REPLACE(phone, r'[^0-9]', '') = @phone
+        WHERE REGEXP_REPLACE(primary_phone, r'[^0-9]', '') = @phone
         LIMIT 1
       `;
 
@@ -1812,24 +1814,23 @@ export async function registerRoutes(
 
       const customer = rows[0];
 
-      res.json({
+      return res.json({
         customer_type: "existing",
-        commusoft_id: customer.id,
-        first_name: customer.name,
-        last_name: customer.surname,
+        commusoft_id: customer.customer_id,
+        first_name: customer.first_name,
+        last_name: customer.last_name,
         email: customer.email,
         postcode: customer.postcode,
-        address: customer.addressline1,
+        address: customer.address_line1,
       });
     } catch (error: any) {
       console.error("Customer lookup error:", error.message);
 
-      res.json({
+      return res.json({
         customer_type: "new",
       });
     }
   });
-
   // ======================================================================
   // Atlas AI → HubSpot Lead Intake
   // ======================================================================

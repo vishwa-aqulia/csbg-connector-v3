@@ -2180,6 +2180,7 @@ export async function registerRoutes(
   // ======================================================================
 
   app.post("/api/hubspot/meeting-booked", async (req, res) => {
+    console.log("Webhook raw body:", JSON.stringify(req.body, null, 2));
     try {
       const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN!;
       const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL!;
@@ -2187,7 +2188,7 @@ export async function registerRoutes(
       const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
       const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
 
-      const event = req.body[0];
+      const event = Array.isArray(req.body) ? req.body[0] : req.body;
 
       const meetingId = event.objectId;
 
@@ -2214,7 +2215,7 @@ export async function registerRoutes(
       const startDate = meetingData.hs_meeting_start_time;
       const endDate = meetingData.hs_meeting_end_time;
 
-      const contactId = meetingData.hs_meeting_contact_id;
+      
 
       if (!startDate || !endDate || !contactId) {
         return res.status(400).json({

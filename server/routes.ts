@@ -2196,7 +2196,8 @@ export async function registerRoutes(
           error: "Missing required meeting data",
         });
       }
-
+      const startDate = new Date(Number(start)).toISOString();
+      const endDate = new Date(Number(end)).toISOString();
       // ==========================================================
       // 1️⃣ Fetch contact details from HubSpot
       // ==========================================================
@@ -2262,8 +2263,8 @@ export async function registerRoutes(
         `${COMMUSOFT_BASE}/diaryevents`,
         {
           customerid: commusoftCustomerId,
-          startdatetime: start,
-          enddatetime: end,
+          startdatetime: startDate,
+          enddatetime: endDate,
           description: "Heating Survey Appointment",
         },
         {

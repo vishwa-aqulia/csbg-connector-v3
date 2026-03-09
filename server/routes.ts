@@ -2226,30 +2226,54 @@ export async function registerRoutes(
       let commusoftCustomerId = contactData.commusoft_id;
 
       if (!commusoftCustomerId) {
+
         console.log("Creating customer in Commusoft for meeting...");
 
         const customer = await axios.post(
           `${COMMUSOFT_BASE}/customers`,
           {
-            name: contactData.firstname,
-            surname: contactData.lastname,
-            email: contactData.email,
-            mobile: contactData.phone,
+            name: contactData.firstname || "Unknown",
+            surname: contactData.lastname || "Customer",
+            email: contactData.email || "",
+            mobile: contactData.phone || "",
+            settings_clientbranchesid: 1
           },
           {
             auth: {
               username: COMMUSOFT_USERNAME,
-              password: COMMUSOFT_PASSWORD,
+              password: COMMUSOFT_PASSWORD
             },
             headers: {
               "X-Auth-Token": COMMUSOFT_TOKEN,
-            },
-          },
+              "Content-Type": "application/json"
+            }
+          }
         );
 
         commusoftCustomerId = customer.data.id;
 
         console.log("Commusoft customer created:", commusoftCustomerId);
+
+        // ----------------------------------------------------------
+        // Save Commusoft ID back to HubSpot contact
+        // ----------------------------------------------------------
+
+        await axios.patch(
+          `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
+          {
+            properties: {
+              commusoft_id: commusoftCustomerId
+            }
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+              "Content-Type": "application/json"
+            }
+          }
+        );
+
+        console.log("Commusoft ID saved to HubSpot contact");
       }
 
       // ==========================================================

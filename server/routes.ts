@@ -2184,12 +2184,12 @@ export async function registerRoutes(
               console.log("Creating customer in Commusoft...");
 
               const customer = await axios.post(
-                `${COMMUSOFT_BASE}/v1/customers`,
+                `${COMMUSOFT_BASE}/customer`,
                 {
-                  name: contactData.firstname,
-                  surname: contactData.lastname,
+                  firstName: contactData.firstname,
+                  lastName: contactData.lastname,
                   email: contactData.email,
-                  mobile: contactData.phone,
+                  mobilePhone: contactData.phone,
                 },
                 {
                   auth: {
@@ -2212,7 +2212,7 @@ export async function registerRoutes(
             console.log("Creating Commusoft job...");
 
             const job = await axios.post(
-              `${COMMUSOFT_BASE}/jobs`,
+              `${COMMUSOFT_BASE}/job`,
               {
                 customerid: commusoftCustomerId,
                 description: dealData.dealname,
@@ -2343,7 +2343,7 @@ export async function registerRoutes(
         console.log("Customer payload:", customerPayload);
 
         const customerRes = await axios.post(
-          `${COMMUSOFT_BASE}/customers`,
+          `${COMMUSOFT_BASE}/customer`,
           customerPayload,
           {
             auth: {

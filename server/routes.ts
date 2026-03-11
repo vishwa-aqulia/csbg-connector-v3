@@ -2267,6 +2267,9 @@ export async function registerRoutes(
 
       const { getCommusoftClient } = await import("./pipelines");
       const commusoftClient = getCommusoftClient(await loadSettings());
+
+      const event = Array.isArray(req.body) ? req.body[0] : req.body;
+
       console.log("Incoming webhook payload:", event);
       console.log("Webhook body full:", JSON.stringify(req.body, null, 2));
 

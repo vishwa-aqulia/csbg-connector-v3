@@ -2256,153 +2256,140 @@ export async function registerRoutes(
 
     try {
       const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN;
-      const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL;
-      const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME;
-      const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD;
-      const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN;
 
-      if (!HUBSPOT_TOKEN || !COMMUSOFT_BASE) {
-        throw new Error("Missing required environment variables");
+      if (!HUBSPOT_TOKEN) {
+        throw new Error("Missing HUBSPOT_ACCESS_TOKEN");
       }
 
       const { getCommusoftClient } = await import("./pipelines");
       const commusoftClient = getCommusoftClient(await loadSettings());
 
+      // Parse body
       const event = Array.isArray(req.body) ? req.body[0] : req.body;
+      console.log("Webhook payload:", JSON.stringify(event, null, 2));
 
-      console.log("Incoming webhook payload:", event);
-      console.log("Webhook body full:", JSON.stringify(req.body, null, 2));
-
-      const { contactId, startTime, endTime } = event;
+      const contactId = String(event.contactId);
+      const startTime = event.startTime;
+      const endTime = event.endTime;
 
       if (!contactId || !startTime || !endTime) {
-        console.error("❌ Missing required meeting fields");
-
-        return res.status(400).json({
-          error: "Missing required meeting data",
-        });
+        return res
+          .status(400)
+          .json({ error: "Missing contactId, startTime or endTime" });
       }
 
       const startDate = new Date(Number(startTime)).toISOString();
       const endDate = new Date(Number(endTime)).toISOString();
-
-      console.log("⏰ Meeting Times");
-      console.log("Start:", startDate);
-      console.log("End:", endDate);
+      console.log("Start:", startDate, "End:", endDate);
 
       // ==========================================================
-      // Step 1: Fetch HubSpot Contact
+      // Contact data — read directly from webhook payload
+      // (HubSpot sends these if you added them to the webhook body)
       // ==========================================================
+      const contactData = {
+        firstname: event.firstname || "Unknown",
+        lastname: event.lastname || "",
+        email: event.email || "",
+        phone: event.phone || "",
+        commusoft_id: event.commusoft_id || null,
+      };
 
-      console.log("🔎 Fetching HubSpot contact:", contactId, typeof contactId);
+      console.log("👤 Contact:", contactData);
 
-      const contactUrl = `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone,mobilephone,commusoft_id`;
-      console.log("🔎 Contact URL:", contactUrl);
-
-      const contactRes = await axios.get(contactUrl, {
-        headers: {
-          Authorization: `Bearer ${HUBSPOT_TOKEN}`,
-        },
-        timeout: 15000,
-      });
-
-      const contactData = contactRes.data.properties;
-
-      console.log("👤 HubSpot Contact:", {
-        firstname: contactData.firstname,
-        lastname: contactData.lastname,
-        email: contactData.email,
-        phone: contactData.phone,
-        commusoft_id: contactData.commusoft_id,
-      });
-
-      let commusoftCustomerId = contactData.commusoft_id;
+      let commusoftCustomerId: any = contactData.commusoft_id || null;
 
       // ==========================================================
-      // Step 2: Create Commusoft Customer (if needed)
+      // Create Commusoft Customer if not already linked
       // ==========================================================
-
       if (!commusoftCustomerId) {
-        console.log("➕ Customer not found in Commusoft → creating...");
-
-        const customerPayload = {
-          firstName: contactData.firstname || "Unknown",
-          surname: contactData.lastname || "Customer",
-          email: contactData.email || "",
-          mobilePhone: contactData.phone || "",
-          settings_clientbranchesid: 1,
-        };
-
-        console.log("Customer payload:", customerPayload);
-
-        const { getCommusoftClient } = await import("./pipelines");
-        const commusoftClient = getCommusoftClient(await loadSettings());
+        console.log("➕ Creating Commusoft customer...");
 
         const customerRes = await commusoftClient.postJson(
           `customers/1`,
           {
-            "customertype[contacts][name]":
-              contactData.firstname ||
-              contactData.email?.split("@")[0] ||
-              "Unknown",
-            "customertype[contacts][surname]": contactData.lastname || "",
+            "customertype[contacts][name]": contactData.firstname,
+            "customertype[contacts][surname]": contactData.lastname,
             "customertype[contacts][contactsemail][emailaddress]":
-              contactData.email || "",
+              contactData.email,
             "customertype[addressline1]": "Unknown",
             "customertype[postcode]": "Unknown",
           },
           true,
         );
-        commusoftCustomerId = customerRes.data?.id;
 
-        console.log("✅ Commusoft Customer Created:", commusoftCustomerId);
-
-        // Save ID back to HubSpot
-
-        console.log("💾 Saving Commusoft ID to HubSpot...");
-
-        await axios.patch(
-          `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
-          {
-            properties: {
-              commusoft_id: commusoftCustomerId,
-            },
-          },
-          {
-            headers: {
-              Authorization: `Bearer ${HUBSPOT_TOKEN}`,
-              "Content-Type": "application/json",
-            },
-            timeout: 10000,
-          },
-        );
-
-        console.log("✅ Commusoft ID saved to HubSpot");
-      } else {
         console.log(
-          "ℹ️ Customer already exists in Commusoft:",
-          commusoftCustomerId,
+          "[DEBUG] Commusoft customer response:",
+          JSON.stringify(customerRes, null, 2),
         );
+
+        // Extract ID from every possible location
+        const d = customerRes.data;
+        commusoftCustomerId =
+          d?.id ||
+          d?.ID ||
+          d?.Id ||
+          d?.data?.id ||
+          d?.data?.ID ||
+          d?.customer?.id ||
+          d?.customerId ||
+          d?.customer_id ||
+          (typeof d === "number" ? d : null) ||
+          (typeof d === "string" && /^\d+$/.test(d) ? Number(d) : null);
+
+        // Location header fallback
+        if (!commusoftCustomerId) {
+          const loc =
+            customerRes.headers?.location ||
+            customerRes.data?.location ||
+            customerRes.data?.Location;
+          if (loc) {
+            const match = String(loc).match(/\/(\d+)$/);
+            if (match) commusoftCustomerId = Number(match[1]);
+          }
+        }
+
+        console.log("✅ Commusoft Customer ID:", commusoftCustomerId);
+
+        // Save back to HubSpot only if we got an ID
+        if (commusoftCustomerId) {
+          try {
+            await axios.patch(
+              `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
+              {
+                properties: {
+                  commusoft_id: String(commusoftCustomerId),
+                },
+              },
+              {
+                headers: {
+                  Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+                  "Content-Type": "application/json",
+                },
+                timeout: 10000,
+              },
+            );
+            console.log("✅ Commusoft ID saved to HubSpot");
+          } catch (patchErr: any) {
+            // Non-fatal — log and continue
+            console.warn(
+              "⚠️ Failed to save commusoft_id to HubSpot:",
+              patchErr?.response?.data || patchErr.message,
+            );
+          }
+        }
+      } else {
+        console.log("ℹ️ Customer already in Commusoft:", commusoftCustomerId);
       }
 
       if (!commusoftCustomerId) {
-        throw new Error("Failed to resolve Commusoft customer ID");
+        throw new Error(
+          "Failed to resolve Commusoft customer ID — check [DEBUG] log above",
+        );
       }
-
-      // ==========================================================
-      // Step 3: Create Commusoft Diary Event
-      // ==========================================================
-
-      // ======================================================================
-      // System Status
-      // ======================================================================
 
       // ==========================================================
       // Duplicate Protection
       // ==========================================================
-
-      console.log("Checking duplicate meeting...");
-
       try {
         const existingEvents = await commusoftClient.listAll("diaryevents", {
           customerid: commusoftCustomerId,
@@ -2413,30 +2400,18 @@ export async function registerRoutes(
             e.startdatetime === startDate ||
             e.event_start === startDate,
         );
-
         if (duplicate) {
-          console.log("Duplicate diary event detected, skipping");
-
-          return res.json({
-            success: true,
-            duplicate: true,
-          });
+          console.log("⚠️ Duplicate diary event detected, skipping");
+          return res.json({ success: true, duplicate: true });
         }
       } catch (err) {
-        console.log("Duplicate check skipped");
+        console.log("Duplicate check skipped (non-fatal)");
       }
 
+      // ==========================================================
+      // Create Commusoft Diary Event
+      // ==========================================================
       console.log("📅 Creating Commusoft diary event...");
-
-      const diaryPayload = {
-        customerId: commusoftCustomerId,
-        event_start: startDate,
-        event_end: endDate,
-        description: "Heating Survey Appointment",
-        resourceId: 1,
-      };
-
-      console.log("Diary payload:", diaryPayload);
 
       const diaryRes = await commusoftClient.postJson(
         `diaryevents`,
@@ -2449,18 +2424,18 @@ export async function registerRoutes(
         },
         true,
       );
-      console.log("✅ Commusoft Diary Event Created:", diaryRes.data);
 
+      console.log(
+        "[DEBUG] Diary event response:",
+        JSON.stringify(diaryRes, null, 2),
+      );
+      console.log("✅ Commusoft Diary Event Created:", diaryRes.data);
       console.log("==================================================");
 
-      res.json({
-        success: true,
-        diaryEvent: diaryRes.data,
-      });
+      res.json({ success: true, diaryEvent: diaryRes.data });
     } catch (error: any) {
       console.log("==================================================");
       console.error("❌ Meeting Webhook Failed");
-
       if (error.response) {
         console.error("Status:", error.response.status);
         console.error(
@@ -2470,15 +2445,10 @@ export async function registerRoutes(
       } else {
         console.error(error.message);
       }
-
       console.log("==================================================");
-
-      res.status(500).json({
-        error: "Meeting webhook failed",
-      });
+      res.status(500).json({ error: "Meeting webhook failed" });
     }
   });
-
   // Settings (non-sensitive)
   app.get("/api/settings", async (_req, res) => {
     const settings = await loadSettings();

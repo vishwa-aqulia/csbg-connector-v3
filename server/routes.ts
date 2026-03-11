@@ -2492,7 +2492,7 @@ export async function registerRoutes(
           JSON.stringify(error.response.data, null, 2),
         );
       } else {
-        console.error("Error:", error.message);
+        console.error(error.message);
       }
 
       console.log("==================================================");

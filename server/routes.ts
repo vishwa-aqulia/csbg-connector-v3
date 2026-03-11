@@ -35,6 +35,27 @@ import {
 } from "./lib/pipelineDocumentation";
 import { getTwoWaySyncStatus, runTwoWaySync } from "./lib/twoWaySync";
 
+// ======================================================================
+// Office Notification Helper
+// ======================================================================
+
+async function notifyOffice(message: string) {
+  try {
+    const webhook = process.env.SLACK_WEBHOOK;
+
+    if (!webhook) {
+      console.log("[Office Alert]", message);
+      return;
+    }
+
+    await axios.post(webhook, {
+      text: message,
+    });
+  } catch (err) {
+    console.error("Office notification failed:", err);
+  }
+}
+
 function parseCSVLine(line: string): string[] {
   const result: string[] = [];
   let current = "";
@@ -1852,6 +1873,10 @@ export async function registerRoutes(
         survey_type,
         fuel_type,
         lead_source,
+        campaign_id,
+        campaign_name,
+        ad_group,
+        keyword,
         customer_type,
         commusoft_id,
         notes,
@@ -1955,6 +1980,10 @@ export async function registerRoutes(
               phone: customer_mobile,
               email: customer_email || "",
               lead_source,
+              campaign_id,
+              campaign_name,
+              ad_group,
+              keyword,
               customer_type: mappedCustomerType,
               commusoft_id,
               fuel_type,
@@ -1995,6 +2024,24 @@ export async function registerRoutes(
       const dealId = deal.data.id;
 
       // ==========================================================
+      // Notify Office
+      // ==========================================================
+
+      await notifyOffice(`
+      🚨 New AI Lead Created
+
+      Name: ${customer_name}
+      Phone: ${customer_mobile}
+      Email: ${customer_email || "N/A"}
+
+      HubSpot Deal ID: ${dealId}
+      `);
+
+      // ======================================================================
+      // Atlas → Human Escalation
+      // ======================================================================
+
+      // ==========================================================
       // 3️⃣ Associate Contact + Deal
       // ==========================================================
 
@@ -2027,6 +2074,29 @@ export async function registerRoutes(
 
       res.status(500).json({
         error: error?.response?.data || error.message,
+      });
+    }
+  });
+
+  app.post("/api/atlas/request-human", async (req, res) => {
+    try {
+      const { name, phone } = req.body;
+
+      await notifyOffice(`
+  ⚠️ Customer Requested HUMAN AGENT
+
+  Name: ${name}
+  Phone: ${phone}
+
+  Please call customer immediately.
+  `);
+
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Human request error:", error.message);
+
+      res.status(500).json({
+        error: error.message,
       });
     }
   });
@@ -2177,6 +2247,16 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/system-status", async (req, res) => {
+    res.json({
+      status: "running",
+      integrations: {
+        hubspot: !!process.env.HUBSPOT_ACCESS_TOKEN,
+        commusoft: !!process.env.COMMUSOFT_BASE_URL,
+        bigquery: !!process.env.BIGQUERY_SERVICE_ACCOUNT_JSON,
+      },
+    });
+  });
   // ======================================================================
   // HubSpot Meeting Booked → Create Commusoft Diary Event
   // ======================================================================
@@ -2317,6 +2397,49 @@ export async function registerRoutes(
       // ==========================================================
       // Step 3: Create Commusoft Diary Event
       // ==========================================================
+
+      // ======================================================================
+      // System Status
+      // ======================================================================
+
+      // ==========================================================
+      // Duplicate Protection
+      // ==========================================================
+
+      console.log("Checking duplicate meeting...");
+
+      try {
+        const existingEvents = await axios.get(
+          `${COMMUSOFT_BASE}/diaryevents`,
+          {
+            params: {
+              customerid: commusoftCustomerId,
+            },
+            auth: {
+              username: COMMUSOFT_USERNAME!,
+              password: COMMUSOFT_PASSWORD!,
+            },
+            headers: {
+              "X-Auth-Token": COMMUSOFT_TOKEN!,
+            },
+          },
+        );
+
+        const duplicate = existingEvents.data?.find(
+          (e: any) => e.startdatetime === startDate,
+        );
+
+        if (duplicate) {
+          console.log("Duplicate diary event detected, skipping");
+
+          return res.json({
+            success: true,
+            duplicate: true,
+          });
+        }
+      } catch (err) {
+        console.log("Duplicate check skipped");
+      }
 
       console.log("📅 Creating Commusoft diary event...");
 

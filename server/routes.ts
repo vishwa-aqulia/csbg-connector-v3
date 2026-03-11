@@ -2186,29 +2186,49 @@ export async function registerRoutes(
             if (!commusoftCustomerId) {
               console.log("Creating customer in Commusoft...");
 
-              const { getCommusoftClient } = await import("./pipelines");
-              const commusoftClient = getCommusoftClient(await loadSettings());
+              const genUuid = () =>
+                "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                  const r = (Math.random() * 16) | 0;
+                  return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+                });
 
               const customerResult = await commusoftClient.postJson(
                 `customers/1`,
                 {
+                  "customertype[uuid]": genUuid(),
+                  "customertype[contacts][uuid]": genUuid(),
                   "customertype[contacts][name]":
                     contactData.firstname || "Unknown",
-                  "customertype[contacts][surname]": contactData.lastname || "",
+                  "customertype[contacts][surname]":
+                    contactData.lastname || contactData.firstname || "Unknown",
                   "customertype[contacts][contactsemail][emailaddress]":
                     contactData.email || "",
                   "customertype[addressline1]": "Unknown",
                   "customertype[postcode]": "Unknown",
                 },
-                true, // form-urlencoded
+                true,
               );
-              commusoftCustomerId = customerResult.data?.id;
 
-              commusoftCustomerId = customer.data.id;
+              const d = customerResult.data;
+              commusoftCustomerId =
+                d?.id ||
+                d?.ID ||
+                d?.Id ||
+                d?.data?.id ||
+                d?.customerId ||
+                (typeof d === "number" ? d : null) ||
+                (typeof d === "string" && /^\d+$/.test(d) ? Number(d) : null);
+
+              if (!commusoftCustomerId) {
+                const loc = d?.location || d?.Location;
+                if (loc) {
+                  const match = String(loc).match(/\/(\d+)$/);
+                  if (match) commusoftCustomerId = Number(match[1]);
+                }
+              }
 
               console.log("Commusoft customer created:", commusoftCustomerId);
             }
-
             // Create job
             console.log("Creating Commusoft job...");
 
@@ -2264,7 +2284,6 @@ export async function registerRoutes(
       const { getCommusoftClient } = await import("./pipelines");
       const commusoftClient = getCommusoftClient(await loadSettings());
 
-      // Parse body
       const event = Array.isArray(req.body) ? req.body[0] : req.body;
       console.log("Webhook payload:", JSON.stringify(event, null, 2));
 
@@ -2283,20 +2302,61 @@ export async function registerRoutes(
       console.log("Start:", startDate, "End:", endDate);
 
       // ==========================================================
-      // Contact data — read directly from webhook payload
-      // (HubSpot sends these if you added them to the webhook body)
+      // Contact data — from webhook payload first, fallback to HubSpot API
       // ==========================================================
-      const contactData = {
-        firstname: event.firstname || "Unknown",
-        lastname: event.lastname || "",
-        email: event.email || "",
-        phone: event.phone || "",
-        commusoft_id: event.commusoft_id || null,
-      };
+      let firstname = event.firstname || null;
+      let lastname = event.lastname || null;
+      let email = event.email || null;
+      let phone = event.phone || null;
+      let commusoftCustomerId: any = event.commusoft_id || null;
 
-      console.log("👤 Contact:", contactData);
+      // If critical fields missing, fetch from HubSpot
+      if (!firstname && !email) {
+        console.log(
+          "🔎 Contact fields missing from payload, fetching from HubSpot...",
+        );
+        try {
+          const contactRes = await axios.get(
+            `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone,commusoft_id`,
+            {
+              headers: { Authorization: `Bearer ${HUBSPOT_TOKEN}` },
+              timeout: 15000,
+            },
+          );
+          const p = contactRes.data.properties;
+          firstname = p.firstname || null;
+          lastname = p.lastname || null;
+          email = p.email || null;
+          phone = p.phone || null;
+          commusoftCustomerId = p.commusoft_id || null;
+          console.log("👤 Fetched from HubSpot:", {
+            firstname,
+            lastname,
+            email,
+            phone,
+            commusoft_id: commusoftCustomerId,
+          });
+        } catch (fetchErr: any) {
+          console.warn(
+            "⚠️ Could not fetch contact from HubSpot:",
+            fetchErr?.response?.data || fetchErr.message,
+          );
+        }
+      } else {
+        console.log("👤 Contact from payload:", {
+          firstname,
+          lastname,
+          email,
+          phone,
+          commusoft_id: commusoftCustomerId,
+        });
+      }
 
-      let commusoftCustomerId: any = contactData.commusoft_id || null;
+      // Final fallbacks so Commusoft never gets blank required fields
+      firstname = firstname || "Unknown";
+      lastname = lastname || firstname || "Unknown";
+      email = email || "";
+      phone = phone || "";
 
       // ==========================================================
       // Create Commusoft Customer if not already linked
@@ -2313,18 +2373,25 @@ export async function registerRoutes(
         const customerUuid = genUuid();
         const contactUuid = genUuid();
 
+        const createPayload: Record<string, any> = {
+          "customertype[uuid]": customerUuid,
+          "customertype[contacts][uuid]": contactUuid,
+          "customertype[contacts][name]": firstname,
+          "customertype[contacts][surname]": lastname,
+          "customertype[addressline1]": "Unknown",
+          "customertype[postcode]": "Unknown",
+        };
+
+        if (email) {
+          createPayload["customertype[contacts][contactsemail][emailaddress]"] =
+            email;
+        }
+
+        console.log("Customer create payload:", createPayload);
+
         const customerRes = await commusoftClient.postJson(
           `customers/1`,
-          {
-            "customertype[uuid]": customerUuid,
-            "customertype[contacts][uuid]": contactUuid,
-            "customertype[contacts][name]": contactData.firstname || "Unknown",
-            "customertype[contacts][surname]": contactData.lastname || "",
-            "customertype[contacts][contactsemail][emailaddress]":
-              contactData.email || "",
-            "customertype[addressline1]": "Unknown",
-            "customertype[postcode]": "Unknown",
-          },
+          createPayload,
           true,
         );
 
@@ -2333,7 +2400,6 @@ export async function registerRoutes(
           JSON.stringify(customerRes, null, 2),
         );
 
-        // Extract ID from every possible location
         const d = customerRes.data;
         commusoftCustomerId =
           d?.id ||
@@ -2381,7 +2447,6 @@ export async function registerRoutes(
             );
             console.log("✅ Commusoft ID saved to HubSpot");
           } catch (patchErr: any) {
-            // Non-fatal — log and continue
             console.warn(
               "⚠️ Failed to save commusoft_id to HubSpot:",
               patchErr?.response?.data || patchErr.message,
@@ -2460,6 +2525,7 @@ export async function registerRoutes(
       res.status(500).json({ error: "Meeting webhook failed" });
     }
   });
+
   // Settings (non-sensitive)
   app.get("/api/settings", async (_req, res) => {
     const settings = await loadSettings();

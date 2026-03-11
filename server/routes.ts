@@ -2177,31 +2177,32 @@ export async function registerRoutes(
             const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
             const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
 
+            const { getCommusoftClient } = await import("./pipelines");
+            const commusoftClient = getCommusoftClient(await loadSettings());
+
             let commusoftCustomerId = contactData.commusoft_id;
 
             // If contact does not exist in Commusoft, create it
             if (!commusoftCustomerId) {
               console.log("Creating customer in Commusoft...");
 
-              const customer = await axios.post(
-                `${COMMUSOFT_BASE}/customer`,
+              const { getCommusoftClient } = await import("./pipelines");
+              const commusoftClient = getCommusoftClient(await loadSettings());
+
+              const customerResult = await commusoftClient.postJson(
+                `customers/1`,
                 {
-                  firstName: contactData.firstname,
-                  lastName: contactData.lastname,
-                  email: contactData.email,
-                  mobilePhone: contactData.phone,
+                  "customertype[contacts][name]":
+                    contactData.firstname || "Unknown",
+                  "customertype[contacts][surname]": contactData.lastname || "",
+                  "customertype[contacts][contactsemail][emailaddress]":
+                    contactData.email || "",
+                  "customertype[addressline1]": "Unknown",
+                  "customertype[postcode]": "Unknown",
                 },
-                {
-                  auth: {
-                    username: COMMUSOFT_USERNAME,
-                    password: COMMUSOFT_PASSWORD,
-                  },
-                  headers: {
-                    "X-Auth-Token": COMMUSOFT_TOKEN,
-                    "Content-Type": "application/json",
-                  },
-                },
+                true, // form-urlencoded
               );
+              commusoftCustomerId = customerResult.data?.id;
 
               commusoftCustomerId = customer.data.id;
 
@@ -2211,22 +2212,10 @@ export async function registerRoutes(
             // Create job
             console.log("Creating Commusoft job...");
 
-            const job = await axios.post(
-              `${COMMUSOFT_BASE}/customers/${commusoftCustomerId}/jobs`,
-              {
-                customerid: commusoftCustomerId,
-                description: dealData.dealname,
-              },
-              {
-                auth: {
-                  username: COMMUSOFT_USERNAME,
-                  password: COMMUSOFT_PASSWORD,
-                },
-                headers: {
-                  "X-Auth-Token": COMMUSOFT_TOKEN,
-                  "Content-Type": "application/json",
-                },
-              },
+            const job = await commusoftClient.postJson(
+              `customers/${commusoftCustomerId}/jobs`,
+              { description: dealData.dealname },
+              true,
             );
 
             console.log("Commusoft job created:", job.data);
@@ -2276,8 +2265,8 @@ export async function registerRoutes(
         throw new Error("Missing required environment variables");
       }
 
-      const event = Array.isArray(req.body) ? req.body[0] : req.body;
-
+      const { getCommusoftClient } = await import("./pipelines");
+      const commusoftClient = getCommusoftClient(await loadSettings());
       console.log("Incoming webhook payload:", event);
       console.log("Webhook body full:", JSON.stringify(req.body, null, 2));
 
@@ -2343,23 +2332,23 @@ export async function registerRoutes(
 
         console.log("Customer payload:", customerPayload);
 
-        const customerRes = await axios.post(
-          `${COMMUSOFT_BASE}/customers/1`,
-          customerPayload,
-          {
-            auth: {
-              username: COMMUSOFT_USERNAME!,
-              password: COMMUSOFT_PASSWORD!,
-            },
-            headers: {
-              "X-Auth-Token": COMMUSOFT_TOKEN!,
-              "Content-Type": "application/json",
-            },
-            timeout: 15000,
-          },
-        );
+        const { getCommusoftClient } = await import("./pipelines");
+        const commusoftClient = getCommusoftClient(await loadSettings());
 
-        commusoftCustomerId = customerRes.data.id;
+        const customerRes = await commusoftClient.postJson(
+          `customers/1`,
+          {
+            "customertype[contacts][name]": contactData.firstname || "Unknown",
+            "customertype[contacts][surname]":
+              contactData.lastname || "Customer",
+            "customertype[contacts][contactsemail][emailaddress]":
+              contactData.email || "",
+            "customertype[addressline1]": "Unknown",
+            "customertype[postcode]": "Unknown",
+          },
+          true,
+        );
+        commusoftCustomerId = customerRes.data?.id;
 
         console.log("✅ Commusoft Customer Created:", commusoftCustomerId);
 
@@ -2410,23 +2399,10 @@ export async function registerRoutes(
       console.log("Checking duplicate meeting...");
 
       try {
-        const existingEvents = await axios.get(
-          `${COMMUSOFT_BASE}/diaryevents`,
-          {
-            params: {
-              customerid: commusoftCustomerId,
-            },
-            auth: {
-              username: COMMUSOFT_USERNAME!,
-              password: COMMUSOFT_PASSWORD!,
-            },
-            headers: {
-              "X-Auth-Token": COMMUSOFT_TOKEN!,
-            },
-          },
-        );
-
-        const duplicate = existingEvents.data?.find(
+        const existingEvents = await commusoftClient.listAll("diaryevents", {
+          customerid: commusoftCustomerId,
+        });
+        const duplicate = existingEvents?.find(
           (e: any) =>
             e.start === startDate ||
             e.startdatetime === startDate ||
@@ -2457,22 +2433,17 @@ export async function registerRoutes(
 
       console.log("Diary payload:", diaryPayload);
 
-      const diaryRes = await axios.post(
-        `${COMMUSOFT_BASE}/diaryevents`,
-        diaryPayload,
+      const diaryRes = await commusoftClient.postJson(
+        `diaryevents`,
         {
-          auth: {
-            username: COMMUSOFT_USERNAME!,
-            password: COMMUSOFT_PASSWORD!,
-          },
-          headers: {
-            "X-Auth-Token": COMMUSOFT_TOKEN!,
-            "Content-Type": "application/json",
-          },
-          timeout: 15000,
+          "data[customerId]": commusoftCustomerId,
+          "data[event_start]": startDate,
+          "data[event_end]": endDate,
+          "data[description]": "Heating Survey Appointment",
+          "data[resourceId]": 1,
         },
+        true,
       );
-
       console.log("✅ Commusoft Diary Event Created:", diaryRes.data);
 
       console.log("==================================================");

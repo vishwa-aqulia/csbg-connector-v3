@@ -2294,17 +2294,17 @@ export async function registerRoutes(
       // Step 1: Fetch HubSpot Contact
       // ==========================================================
 
-      console.log("🔎 Fetching HubSpot contact:", contactId);
+      console.log("🔎 Fetching HubSpot contact:", contactId, typeof contactId);
 
-      const contactRes = await axios.get(
-        `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone,mobilephone,commusoft_id`,
-        {
-          headers: {
-            Authorization: `Bearer ${HUBSPOT_TOKEN}`,
-          },
-          timeout: 15000,
+      const contactUrl = `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone,mobilephone,commusoft_id`;
+      console.log("🔎 Contact URL:", contactUrl);
+
+      const contactRes = await axios.get(contactUrl, {
+        headers: {
+          Authorization: `Bearer ${HUBSPOT_TOKEN}`,
         },
-      );
+        timeout: 15000,
+      });
 
       const contactData = contactRes.data.properties;
 

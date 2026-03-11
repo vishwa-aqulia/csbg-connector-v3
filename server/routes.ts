@@ -2505,7 +2505,22 @@ export async function registerRoutes(
         "[DEBUG] Diary event response:",
         JSON.stringify(diaryRes, null, 2),
       );
-      console.log("✅ Commusoft Diary Event Created:", diaryRes.data);
+      const diaryId =
+        diaryRes.data?.id ||
+        diaryRes.data?.ID ||
+        diaryRes.data?.data?.id ||
+        diaryRes.data?.diaryEventId ||
+        (typeof diaryRes.data === "number" ? diaryRes.data : null) ||
+        (typeof diaryRes.data === "string" && /^\d+$/.test(diaryRes.data)
+          ? Number(diaryRes.data)
+          : null);
+
+      console.log(
+        "✅ Commusoft Diary Event Created — ID:",
+        diaryId,
+        "| Raw:",
+        JSON.stringify(diaryRes.data),
+      );
       console.log("==================================================");
 
       res.json({ success: true, diaryEvent: diaryRes.data });

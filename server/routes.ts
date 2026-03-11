@@ -2304,13 +2304,24 @@ export async function registerRoutes(
       if (!commusoftCustomerId) {
         console.log("➕ Creating Commusoft customer...");
 
+        const genUuid = () =>
+          "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+            const r = (Math.random() * 16) | 0;
+            return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+          });
+
+        const customerUuid = genUuid();
+        const contactUuid = genUuid();
+
         const customerRes = await commusoftClient.postJson(
           `customers/1`,
           {
-            "customertype[contacts][name]": contactData.firstname,
-            "customertype[contacts][surname]": contactData.lastname,
+            "customertype[uuid]": customerUuid,
+            "customertype[contacts][uuid]": contactUuid,
+            "customertype[contacts][name]": contactData.firstname || "Unknown",
+            "customertype[contacts][surname]": contactData.lastname || "",
             "customertype[contacts][contactsemail][emailaddress]":
-              contactData.email,
+              contactData.email || "",
             "customertype[addressline1]": "Unknown",
             "customertype[postcode]": "Unknown",
           },

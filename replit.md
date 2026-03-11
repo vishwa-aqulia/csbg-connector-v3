@@ -42,6 +42,14 @@ The application includes several data pipelines operating in an API-first mode, 
 - **Customer Types Pipeline**: Fetches all Commusoft customer types (Domestic, Commercial, Landlord, etc.) and writes to `ai_intergration_data.customer_types` using WRITE_TRUNCATE. Used by the AI receptionist to automatically select the correct customer type ID when creating new customers. Scheduled weekly (Monday 04:30).
 - **Two-Way Sync**: Supports updating Commusoft diary events via `PUT /diaryevents/{numeric_id}` for future/editable events, including conflict resolution logic to prioritize Commusoft's state.
 
+### Email Notification System
+- **Logger** (`server/lib/logger.ts`): Pino-based structured logger. Pretty logs in dev, JSON in production.
+- **Mailer** (`server/lib/mailer.ts`): Nodemailer transporter using `EMAIL_USER` / `EMAIL_PASS` env vars. Sends to `enquiries@aquila-plumbing.com`. Two functions: `sendOfficeNotification` (survey booking details) and `sendUrgentNotification` (no-booking follow-up).
+- **Mail Queue** (`server/lib/mailQueue.ts`): In-memory queue with 5-second poll interval. Retries up to 3 times on failure. Use `enqueueEmail({ type, data })` to add tasks.
+- **Lead Logger** (`server/lib/leadLogger.ts`): Appends JSON lead events to `server/logs/lead-events.json` using `logLeadEvent(event)`. Fields: timestamp, phone, name, email, postcode, lead_source, customer_type, hubspot_contact_id, commusoft_id, appointment_date, status.
+- **`POST /api/hubspot/meeting-booked`**: On success, enqueues a booking email and logs the lead event with `status: "meeting_booked"`.
+- **`GET /api/test-mail`**: Enqueues a test booking email and returns `{ success: true }`.
+
 ### External API Endpoint
 - **`POST /api/opportunities/create`**: Creates a new customer and sales opportunity in Commusoft from external callers (e.g., AI receptionist). Accepts `firstName`, `lastName`, `phone`, `email`, `postcode`, `addressLine1`, `town`, `customerTypeId`. **Status**: Operational. Dedupes customers via BigQuery before creation. Uses `customertype[...]` prefix for customer POST and flat fields for opportunity POST as required by Commusoft API.
 

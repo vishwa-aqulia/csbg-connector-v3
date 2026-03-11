@@ -1,0 +1,232 @@
+Upgrade the existing Node.js / Express / TypeScript backend (CSBG Connector project) to include a production-safe email notification system with queue processing, structured logging, and lead audit logs.
+
+The backend already integrates Atlas AI, HubSpot, BigQuery, and Commusoft. Existing API routes are defined in `server/routes.ts`.
+
+The goal is to ensure email notifications are reliable and that every lead event is logged for debugging and auditing.
+
+IMPLEMENTATION REQUIREMENTS
+
+1. Install required packages
+
+Add the following dependencies:
+
+* nodemailer (email sending)
+* pino (structured logging)
+
+Do not remove any existing dependencies.
+
+---
+
+2. Create structured logger
+
+Create a file:
+
+server/lib/logger.ts
+
+Implement a Pino logger instance.
+
+Requirements:
+
+* Pretty logs in development
+* JSON logs in production
+* Export a logger instance
+
+Example usage:
+
+logger.info("Meeting booked")
+logger.error(error)
+
+---
+
+3. Create Mailer Service
+
+Create file:
+
+server/lib/mailer.ts
+
+Requirements:
+
+* Use Nodemailer
+* Use environment variables:
+
+EMAIL_USER
+EMAIL_PASS
+
+* Configure transporter once and reuse it
+
+Create two exported functions:
+
+sendOfficeNotification(data)
+
+Subject format:
+Survey Booked — {name} — {postcode} — {date}
+
+Body should include:
+
+Customer Name
+Phone
+Email
+Postcode
+Appointment Date
+Lead Source
+Customer Type
+Commusoft ID
+
+Send to:
+[enquiries@aquila-plumbing.com](mailto:enquiries@aquila-plumbing.com)
+
+sendUrgentNotification(data)
+
+Subject:
+URGENT — No Booking — {phone}
+
+Body:
+
+Customer called but no appointment booked.
+Office staff should follow up manually.
+
+Both functions must:
+
+* Use try/catch
+* Log errors using logger
+* Never crash the API
+
+---
+
+4. Add Email Queue System
+
+Create file:
+
+server/lib/mailQueue.ts
+
+Implement a simple in-memory queue.
+
+Requirements:
+
+* Queue array
+* Worker that processes queue every few seconds
+* Retry up to 3 times if email fails
+* Log failures
+
+Export function:
+
+enqueueEmail(task)
+
+Example:
+
+enqueueEmail({
+type: "booking",
+data: {...}
+})
+
+The queue worker should call the correct mailer function.
+
+---
+
+5. Lead Audit Logging
+
+Create directory:
+
+server/logs/
+
+Create file:
+
+server/lib/leadLogger.ts
+
+Purpose:
+
+Log every lead event to a JSON file.
+
+Example log structure:
+
+{
+"timestamp": "...",
+"phone": "...",
+"lead_source": "...",
+"customer_type": "...",
+"hubspot_contact_id": "...",
+"commusoft_id": "...",
+"status": "meeting_booked"
+}
+
+Append logs to:
+
+server/logs/lead-events.json
+
+Use fs/promises.
+
+---
+
+6. Update existing routes
+
+Update the following route:
+
+POST /api/hubspot/meeting-booked
+
+After a diary event is successfully created:
+
+* enqueue email notification
+* log lead event
+
+Example:
+
+enqueueEmail({
+type: "booking",
+data: {...}
+})
+
+logLeadEvent({
+phone,
+lead_source,
+commusoft_id,
+status: "meeting_booked"
+})
+
+---
+
+7. Add No Booking Handling
+
+Add function call when a lead finishes without booking:
+
+enqueueEmail({
+type: "urgent",
+data: {...}
+})
+
+Also log event:
+
+status: "no_booking"
+
+---
+
+8. Add test route
+
+Add route:
+
+GET /api/test-mail
+
+This should enqueue a test email and return success.
+
+---
+
+9. Do NOT break existing functionality
+
+Do not change the business logic for:
+
+* Commusoft API
+* HubSpot API
+* BigQuery lookup
+* Atlas integration
+
+Only extend the system with mail queue and logging.
+
+---
+
+10. Code quality
+
+* Use TypeScript
+* Use async/await
+* Keep files modular
+* Add comments explaining major sections
+
+The goal is a production-safe notification and logging system that works with the existing automation backend.

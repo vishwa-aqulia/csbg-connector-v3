@@ -2379,12 +2379,18 @@ export async function registerRoutes(
       const { getCommusoftClient } = await import("./pipelines");
       const commusoftClient = getCommusoftClient(await loadSettings());
 
+      const { enqueueEmail } = await import("./lib/mailQueue");
+      const { logLeadEvent } = await import("./lib/leadLogger");
+
       const event = Array.isArray(req.body) ? req.body[0] : req.body;
       console.log("Webhook payload:", JSON.stringify(event, null, 2));
 
       const contactId = String(event.contactId);
       const startTime = event.startTime;
       const endTime = event.endTime;
+      const leadSource: string = event.lead_source || event.leadSource || "";
+      const customerType: string = event.customer_type || event.customerType || "";
+      const postcode: string = event.postcode || "";
 
       if (!contactId || !startTime || !endTime) {
         return res
@@ -2618,6 +2624,35 @@ export async function registerRoutes(
       );
       console.log("==================================================");
 
+      // Enqueue office notification email (non-blocking)
+      enqueueEmail({
+        type: "booking",
+        data: {
+          name: `${firstname} ${lastname}`.trim(),
+          phone,
+          email,
+          postcode,
+          appointmentDate: startDate,
+          leadSource,
+          customerType,
+          commusoftId: commusoftCustomerId,
+        },
+      });
+
+      // Log the lead event to file (non-blocking)
+      logLeadEvent({
+        phone,
+        name: `${firstname} ${lastname}`.trim(),
+        email,
+        postcode,
+        lead_source: leadSource,
+        customer_type: customerType,
+        hubspot_contact_id: contactId,
+        commusoft_id: commusoftCustomerId,
+        appointment_date: startDate,
+        status: "meeting_booked",
+      }).catch(() => {});
+
       res.json({ success: true, diaryEvent: diaryRes.data });
     } catch (error: any) {
       console.log("==================================================");
@@ -2633,6 +2668,29 @@ export async function registerRoutes(
       }
       console.log("==================================================");
       res.status(500).json({ error: "Meeting webhook failed" });
+    }
+  });
+
+  // Test mail endpoint — enqueues a test booking email and returns success
+  app.get("/api/test-mail", async (_req, res) => {
+    try {
+      const { enqueueEmail } = await import("./lib/mailQueue");
+      enqueueEmail({
+        type: "booking",
+        data: {
+          name: "Test Customer",
+          phone: "07700 900000",
+          email: "test@example.com",
+          postcode: "SW1A 1AA",
+          appointmentDate: new Date().toISOString(),
+          leadSource: "Atlas AI",
+          customerType: "Domestic",
+          commusoftId: "TEST-001",
+        },
+      });
+      res.json({ success: true, message: "Test email queued successfully" });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
     }
   });
 

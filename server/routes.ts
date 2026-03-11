@@ -2333,17 +2333,17 @@ export async function registerRoutes(
         console.log("➕ Customer not found in Commusoft → creating...");
 
         const customerPayload = {
-          name: contactData.firstname || "Unknown",
-          surname: contactData.lastname || "Customer",
+          firstName: contactData.firstname || "Unknown",
+          lastName: contactData.lastname || "Customer",
           email: contactData.email || "",
-          mobile: contactData.phone || "",
+          mobilePhone: contactData.phone || "",
           settings_clientbranchesid: 1,
         };
 
         console.log("Customer payload:", customerPayload);
 
         const customerRes = await axios.post(
-          `${COMMUSOFT_BASE}/customer`,
+          `${COMMUSOFT_BASE}/customers`,
           customerPayload,
           {
             auth: {
@@ -2483,7 +2483,10 @@ export async function registerRoutes(
 
       if (error.response) {
         console.error("Status:", error.response.status);
-        console.error("Response:", error.response.data);
+        console.error(
+          "Response:",
+          JSON.stringify(error.response.data, null, 2),
+        );
       } else {
         console.error("Error:", error.message);
       }

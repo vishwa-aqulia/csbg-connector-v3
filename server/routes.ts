@@ -2279,6 +2279,7 @@ export async function registerRoutes(
       const event = Array.isArray(req.body) ? req.body[0] : req.body;
 
       console.log("Incoming webhook payload:", event);
+      console.log("Webhook body full:", JSON.stringify(req.body, null, 2));
 
       const { contactId, startTime, endTime } = event;
 
@@ -2427,7 +2428,9 @@ export async function registerRoutes(
 
         const duplicate = existingEvents.data?.find(
           (e: any) =>
-            e.startdatetime === startDate || e.event_start === startDate,
+            e.start === startDate ||
+            e.startdatetime === startDate ||
+            e.event_start === startDate,
         );
 
         if (duplicate) {
@@ -2445,11 +2448,11 @@ export async function registerRoutes(
       console.log("📅 Creating Commusoft diary event...");
 
       const diaryPayload = {
-        customerid: commusoftCustomerId,
-        startdatetime: startDate,
-        enddatetime: endDate,
+        customerId: commusoftCustomerId,
+        event_start: startDate,
+        event_end: endDate,
         description: "Heating Survey Appointment",
-        resourceid: 1,
+        resourceId: 1,
       };
 
       console.log("Diary payload:", diaryPayload);

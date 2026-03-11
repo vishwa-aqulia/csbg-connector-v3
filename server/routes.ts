@@ -2182,82 +2182,77 @@ export async function registerRoutes(
   // ======================================================================
 
   app.post("/api/hubspot/meeting-booked", async (req, res) => {
-    console.log("--------------------------------------------------");
+    console.log("==================================================");
     console.log("📅 HubSpot Meeting Webhook Triggered");
-    console.log("Raw body:", req.body);
 
     try {
       const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN;
+      const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL;
+      const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME;
+      const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD;
+      const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN;
+
+      if (!HUBSPOT_TOKEN || !COMMUSOFT_BASE) {
+        throw new Error("Missing required environment variables");
+      }
 
       const event = Array.isArray(req.body) ? req.body[0] : req.body;
 
-      console.log("Parsed event:", event);
+      console.log("Incoming webhook payload:", event);
 
-      const contactId = event.contactId;
-      const start = event.startTime;
-      const end = event.endTime;
+      const { contactId, startTime, endTime } = event;
 
-      if (!contactId || !start || !end) {
-        console.error("❌ Missing required meeting data", {
-          contactId,
-          start,
-          end,
-        });
+      if (!contactId || !startTime || !endTime) {
+        console.error("❌ Missing required meeting fields");
 
         return res.status(400).json({
           error: "Missing required meeting data",
         });
       }
 
-      const startDate = new Date(Number(start)).toISOString();
-      const endDate = new Date(Number(end)).toISOString();
+      const startDate = new Date(Number(startTime)).toISOString();
+      const endDate = new Date(Number(endTime)).toISOString();
 
       console.log("⏰ Meeting Times");
       console.log("Start:", startDate);
       console.log("End:", endDate);
 
       // ==========================================================
-      // Fetch HubSpot Contact
+      // Step 1: Fetch HubSpot Contact
       // ==========================================================
 
-      console.log("🔎 Fetching contact from HubSpot:", contactId);
+      console.log("🔎 Fetching HubSpot contact:", contactId);
 
-      const contact = await axios.get(
-        `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
+      const contactRes = await axios.get(
+        `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone,commusoft_id`,
         {
           headers: {
             Authorization: `Bearer ${HUBSPOT_TOKEN}`,
           },
+          timeout: 15000,
         },
       );
 
-      const contactData = contact.data.properties;
+      const contactData = contactRes.data.properties;
 
-      console.log("👤 HubSpot Contact Data:", contactData);
-
-      // ==========================================================
-      // Commusoft Credentials
-      // ==========================================================
-
-      const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL!;
-      const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME!;
-      const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
-      const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
-
-      console.log("🔐 Commusoft Base URL:", COMMUSOFT_BASE);
+      console.log("👤 HubSpot Contact:", {
+        firstname: contactData.firstname,
+        lastname: contactData.lastname,
+        email: contactData.email,
+        phone: contactData.phone,
+        commusoft_id: contactData.commusoft_id,
+      });
 
       let commusoftCustomerId = contactData.commusoft_id;
 
       // ==========================================================
-      // Create Customer if Needed
+      // Step 2: Create Commusoft Customer (if needed)
       // ==========================================================
 
       if (!commusoftCustomerId) {
-        console.log(
-          "➕ Commusoft customer not found. Creating new customer...",
-        );
+        console.log("➕ Customer not found in Commusoft → creating...");
 
-        const payload = {
+        const customerPayload = {
           name: contactData.firstname || "Unknown",
           surname: contactData.lastname || "Customer",
           email: contactData.email || "",
@@ -2265,29 +2260,31 @@ export async function registerRoutes(
           settings_clientbranchesid: 1,
         };
 
-        console.log("Customer payload:", payload);
+        console.log("Customer payload:", customerPayload);
 
-        const customer = await axios.post(
-          `${COMMUSOFT_BASE}/customer`, // FIXED endpoint
-          payload,
+        const customerRes = await axios.post(
+          `${COMMUSOFT_BASE}/customer`,
+          customerPayload,
           {
             auth: {
-              username: COMMUSOFT_USERNAME,
-              password: COMMUSOFT_PASSWORD,
+              username: COMMUSOFT_USERNAME!,
+              password: COMMUSOFT_PASSWORD!,
             },
             headers: {
-              "X-Auth-Token": COMMUSOFT_TOKEN,
+              "X-Auth-Token": COMMUSOFT_TOKEN!,
               "Content-Type": "application/json",
             },
+            timeout: 15000,
           },
         );
 
-        commusoftCustomerId = customer.data.id;
+        commusoftCustomerId = customerRes.data.id;
 
-        console.log("✅ Commusoft customer created:", commusoftCustomerId);
+        console.log("✅ Commusoft Customer Created:", commusoftCustomerId);
 
         // Save ID back to HubSpot
-        console.log("💾 Saving Commusoft ID back to HubSpot...");
+
+        console.log("💾 Saving Commusoft ID to HubSpot...");
 
         await axios.patch(
           `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
@@ -2301,10 +2298,11 @@ export async function registerRoutes(
               Authorization: `Bearer ${HUBSPOT_TOKEN}`,
               "Content-Type": "application/json",
             },
+            timeout: 10000,
           },
         );
 
-        console.log("✅ Commusoft ID saved to HubSpot contact");
+        console.log("✅ Commusoft ID saved to HubSpot");
       } else {
         console.log(
           "ℹ️ Customer already exists in Commusoft:",
@@ -2312,8 +2310,12 @@ export async function registerRoutes(
         );
       }
 
+      if (!commusoftCustomerId) {
+        throw new Error("Failed to resolve Commusoft customer ID");
+      }
+
       // ==========================================================
-      // Create Diary Event
+      // Step 3: Create Commusoft Diary Event
       // ==========================================================
 
       console.log("📅 Creating Commusoft diary event...");
@@ -2328,42 +2330,42 @@ export async function registerRoutes(
 
       console.log("Diary payload:", diaryPayload);
 
-      const diaryEvent = await axios.post(
-        `${COMMUSOFT_BASE}/diaryevent`, // FIXED endpoint
+      const diaryRes = await axios.post(
+        `${COMMUSOFT_BASE}/diaryevent`,
         diaryPayload,
         {
           auth: {
-            username: COMMUSOFT_USERNAME,
-            password: COMMUSOFT_PASSWORD,
+            username: COMMUSOFT_USERNAME!,
+            password: COMMUSOFT_PASSWORD!,
           },
           headers: {
-            "X-Auth-Token": COMMUSOFT_TOKEN,
+            "X-Auth-Token": COMMUSOFT_TOKEN!,
             "Content-Type": "application/json",
           },
+          timeout: 15000,
         },
       );
 
-      console.log("✅ Commusoft diary event created:", diaryEvent.data);
+      console.log("✅ Commusoft Diary Event Created:", diaryRes.data);
 
-      console.log("--------------------------------------------------");
+      console.log("==================================================");
 
       res.json({
         success: true,
-        diaryEvent: diaryEvent.data,
+        diaryEvent: diaryRes.data,
       });
     } catch (error: any) {
-      console.log("--------------------------------------------------");
-      console.error("❌ Meeting webhook error occurred");
+      console.log("==================================================");
+      console.error("❌ Meeting Webhook Failed");
 
       if (error.response) {
         console.error("Status:", error.response.status);
-        console.error("Headers:", error.response.headers);
-        console.error("Response Data:", error.response.data);
+        console.error("Response:", error.response.data);
       } else {
-        console.error("Error message:", error.message);
+        console.error("Error:", error.message);
       }
 
-      console.log("--------------------------------------------------");
+      console.log("==================================================");
 
       res.status(500).json({
         error: "Meeting webhook failed",

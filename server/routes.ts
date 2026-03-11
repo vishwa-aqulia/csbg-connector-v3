@@ -2297,7 +2297,7 @@ export async function registerRoutes(
       console.log("🔎 Fetching HubSpot contact:", contactId);
 
       const contactRes = await axios.get(
-        `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}properties=firstname,lastname,email,phone,mobilephone,commusoft_id`,
+        `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone,mobilephone,commusoft_id`,
         {
           headers: {
             Authorization: `Bearer ${HUBSPOT_TOKEN}`,

@@ -2106,6 +2106,12 @@ export async function registerRoutes(
       const events = req.body;
       const HUBSPOT_TOKEN = process.env.HUBSPOT_ACCESS_TOKEN;
 
+      // Surveyor mapping: HubSpot owner email → Commusoft resourceId
+      const SURVEYOR_MAP: Record<string, number> = {
+        "jon@aquila-plumbing.com": 4,
+      };
+      const DEFAULT_RESOURCE_ID = 4;
+
       for (const event of events) {
         if (
           event.subscriptionType === "deal.propertyChange" &&
@@ -2116,31 +2122,41 @@ export async function registerRoutes(
 
           console.log("Deal stage changed:", dealId, stageValue);
 
-          // WON stage ID
           if (stageValue === "4980711626") {
             console.log("Deal WON detected:", dealId);
 
             // 1️⃣ Fetch deal details
             const deal = await axios.get(
-              `https://api.hubapi.com/crm/v3/objects/deals/${dealId}`,
-              {
-                headers: {
-                  Authorization: `Bearer ${HUBSPOT_TOKEN}`,
-                },
-              },
+              `https://api.hubapi.com/crm/v3/objects/deals/${dealId}?properties=dealname,hubspot_owner_id,closedate`,
+              { headers: { Authorization: `Bearer ${HUBSPOT_TOKEN}` } },
             );
-
             const dealData = deal.data.properties;
             console.log("Deal data:", dealData);
 
-            // 2️⃣ Fetch associated contact
+            // 2️⃣ Fetch deal owner email for surveyor mapping
+            let resourceId = DEFAULT_RESOURCE_ID;
+            try {
+              if (dealData.hubspot_owner_id) {
+                const ownerRes = await axios.get(
+                  `https://api.hubapi.com/crm/v3/owners/${dealData.hubspot_owner_id}`,
+                  { headers: { Authorization: `Bearer ${HUBSPOT_TOKEN}` } },
+                );
+                const ownerEmail = ownerRes.data.email;
+                console.log("Deal owner email:", ownerEmail);
+                resourceId = SURVEYOR_MAP[ownerEmail] ?? DEFAULT_RESOURCE_ID;
+                console.log("Mapped resourceId:", resourceId);
+              }
+            } catch (ownerErr: any) {
+              console.warn(
+                "Could not fetch deal owner, using default resourceId:",
+                ownerErr.message,
+              );
+            }
+
+            // 3️⃣ Fetch associated contact
             const associations = await axios.get(
               `https://api.hubapi.com/crm/v4/objects/deals/${dealId}/associations/contacts`,
-              {
-                headers: {
-                  Authorization: `Bearer ${HUBSPOT_TOKEN}`,
-                },
-              },
+              { headers: { Authorization: `Bearer ${HUBSPOT_TOKEN}` } },
             );
 
             if (
@@ -2154,43 +2170,28 @@ export async function registerRoutes(
             const contactId = associations.data.results[0].toObjectId;
             console.log("Contact ID:", contactId);
 
-            // 3️⃣ Fetch contact details
+            // 4️⃣ Fetch contact details
             const contact = await axios.get(
-              `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
-              {
-                headers: {
-                  Authorization: `Bearer ${HUBSPOT_TOKEN}`,
-                },
-              },
+              `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}?properties=firstname,lastname,email,phone,commusoft_id`,
+              { headers: { Authorization: `Bearer ${HUBSPOT_TOKEN}` } },
             );
-
             const contactData = contact.data.properties;
             console.log("Contact data:", contactData);
-
-            // 🔜 NEXT STEP
-            // ==========================================================
-            // 4️⃣ Create Commusoft Job
-            // ==========================================================
-
-            const COMMUSOFT_BASE = process.env.COMMUSOFT_BASE_URL!;
-            const COMMUSOFT_USERNAME = process.env.COMMUSOFT_USERNAME!;
-            const COMMUSOFT_PASSWORD = process.env.COMMUSOFT_PASSWORD!;
-            const COMMUSOFT_TOKEN = process.env.COMMUSOFT_TOKEN!;
 
             const { getCommusoftClient } = await import("./pipelines");
             const commusoftClient = getCommusoftClient(await loadSettings());
 
-            let commusoftCustomerId = contactData.commusoft_id;
+            const genUuid = () =>
+              "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                const r = (Math.random() * 16) | 0;
+                return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+              });
 
-            // If contact does not exist in Commusoft, create it
+            // 5️⃣ Get or create Commusoft customer
+            let commusoftCustomerId = contactData.commusoft_id || null;
+
             if (!commusoftCustomerId) {
               console.log("Creating customer in Commusoft...");
-
-              const genUuid = () =>
-                "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-                  const r = (Math.random() * 16) | 0;
-                  return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-                });
 
               const customerResult = await commusoftClient.postJson(
                 `customers/1`,
@@ -2228,17 +2229,114 @@ export async function registerRoutes(
               }
 
               console.log("Commusoft customer created:", commusoftCustomerId);
-            }
-            // Create job
-            console.log("Creating Commusoft job...");
 
+              // Save back to HubSpot
+              if (commusoftCustomerId) {
+                try {
+                  await axios.patch(
+                    `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`,
+                    {
+                      properties: { commusoft_id: String(commusoftCustomerId) },
+                    },
+                    {
+                      headers: {
+                        Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+                        "Content-Type": "application/json",
+                      },
+                    },
+                  );
+                  console.log("✅ Commusoft ID saved to HubSpot contact");
+                } catch (patchErr: any) {
+                  console.warn(
+                    "Could not save commusoft_id to HubSpot:",
+                    patchErr.message,
+                  );
+                }
+              }
+            } else {
+              console.log(
+                "ℹ️ Existing Commusoft customer:",
+                commusoftCustomerId,
+              );
+            }
+
+            if (!commusoftCustomerId) {
+              throw new Error("Failed to resolve Commusoft customer ID");
+            }
+
+            // 6️⃣ Create Commusoft job
+            console.log("Creating Commusoft job...");
             const job = await commusoftClient.postJson(
               `customers/${commusoftCustomerId}/jobs`,
-              { description: dealData.dealname },
+              { description: dealData.dealname || "Heating Survey" },
+              true,
+            );
+            console.log("[DEBUG] Job response:", JSON.stringify(job, null, 2));
+
+            const jd = job.data;
+            const jobId =
+              jd?.id ||
+              jd?.ID ||
+              jd?.jobId ||
+              jd?.data?.id ||
+              (typeof jd === "number" ? jd : null) ||
+              (typeof jd === "string" && /^\d+$/.test(jd) ? Number(jd) : null);
+
+            console.log("✅ Commusoft job created:", jobId);
+
+            // 7️⃣ Create Commusoft diary event
+            // Use deal close date if available, otherwise default to tomorrow 9am
+            let eventStart: string;
+            let eventEnd: string;
+
+            if (dealData.closedate) {
+              const closeDate = new Date(dealData.closedate);
+              closeDate.setHours(9, 0, 0, 0);
+              const closeEnd = new Date(closeDate.getTime() + 60 * 60 * 1000);
+              eventStart = closeDate.toISOString();
+              eventEnd = closeEnd.toISOString();
+            } else {
+              const tomorrow = new Date();
+              tomorrow.setDate(tomorrow.getDate() + 1);
+              tomorrow.setHours(9, 0, 0, 0);
+              const tomorrowEnd = new Date(tomorrow.getTime() + 60 * 60 * 1000);
+              eventStart = tomorrow.toISOString();
+              eventEnd = tomorrowEnd.toISOString();
+            }
+
+            console.log("Creating Commusoft diary event...");
+            console.log(
+              "resourceId:",
+              resourceId,
+              "start:",
+              eventStart,
+              "end:",
+              eventEnd,
+            );
+
+            const diaryPayload: Record<string, any> = {
+              "data[customerId]": commusoftCustomerId,
+              "data[event_start]": eventStart,
+              "data[event_end]": eventEnd,
+              "data[description]": dealData.dealname || "Heating Survey",
+              "data[resourceId]": resourceId,
+            };
+
+            if (jobId) {
+              diaryPayload["data[jobId]"] = jobId;
+            }
+
+            const diaryRes = await commusoftClient.postJson(
+              `diaryevents`,
+              diaryPayload,
               true,
             );
 
-            console.log("Commusoft job created:", job.data);
+            console.log(
+              "[DEBUG] Diary event response:",
+              JSON.stringify(diaryRes, null, 2),
+            );
+            console.log("✅ Commusoft diary event created");
           }
         }
       }
@@ -2249,10 +2347,7 @@ export async function registerRoutes(
         "HubSpot webhook error:",
         error?.response?.data || error.message,
       );
-
-      res.status(500).json({
-        error: error?.response?.data || error.message,
-      });
+      res.status(500).json({ error: error?.response?.data || error.message });
     }
   });
 

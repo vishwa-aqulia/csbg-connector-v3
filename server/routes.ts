@@ -2212,7 +2212,7 @@ export async function registerRoutes(
             console.log("Creating Commusoft job...");
 
             const job = await axios.post(
-              `${COMMUSOFT_BASE}/job`,
+              `${COMMUSOFT_BASE}/customers/${commusoftCustomerId}/jobs`,
               {
                 customerid: commusoftCustomerId,
                 description: dealData.dealname,
@@ -2334,7 +2334,7 @@ export async function registerRoutes(
 
         const customerPayload = {
           firstName: contactData.firstname || "Unknown",
-          lastName: contactData.lastname || "Customer",
+          surname: contactData.lastname || "Customer",
           email: contactData.email || "",
           mobilePhone: contactData.phone || "",
           settings_clientbranchesid: 1,
@@ -2343,7 +2343,7 @@ export async function registerRoutes(
         console.log("Customer payload:", customerPayload);
 
         const customerRes = await axios.post(
-          `${COMMUSOFT_BASE}/customer`,
+          `${COMMUSOFT_BASE}/customers/1`,
           customerPayload,
           {
             auth: {
@@ -2426,7 +2426,8 @@ export async function registerRoutes(
         );
 
         const duplicate = existingEvents.data?.find(
-          (e: any) => e.startdatetime === startDate,
+          (e: any) =>
+            e.startdatetime === startDate || e.event_start === startDate,
         );
 
         if (duplicate) {
@@ -2454,7 +2455,7 @@ export async function registerRoutes(
       console.log("Diary payload:", diaryPayload);
 
       const diaryRes = await axios.post(
-        `${COMMUSOFT_BASE}/diaryevent`,
+        `${COMMUSOFT_BASE}/diaryevents`,
         diaryPayload,
         {
           auth: {

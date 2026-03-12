@@ -47,8 +47,10 @@ The application includes several data pipelines operating in an API-first mode, 
 - **Mailer** (`server/lib/mailer.ts`): Nodemailer transporter using `EMAIL_USER` / `EMAIL_PASS` env vars. Sends to `enquiries@aquila-plumbing.com`. Two functions: `sendOfficeNotification` (survey booking details) and `sendUrgentNotification` (no-booking follow-up).
 - **Mail Queue** (`server/lib/mailQueue.ts`): In-memory queue with 5-second poll interval. Retries up to 3 times on failure. Use `enqueueEmail({ type, data })` to add tasks.
 - **Lead Logger** (`server/lib/leadLogger.ts`): Appends JSON lead events to `server/logs/lead-events.json` using `logLeadEvent(event)`. Fields: timestamp, phone, name, email, postcode, lead_source, customer_type, hubspot_contact_id, commusoft_id, appointment_date, status.
-- **`POST /api/hubspot/meeting-booked`**: On success, enqueues a booking email and logs the lead event with `status: "meeting_booked"`.
+- **Slack Notifier** (`server/lib/slackNotifier.ts`): Sends a formatted Slack message via `SLACK_WEBHOOK_URL` env var using `sendSlackNotification(data)`. Fields: Customer, Phone, Postcode, Appointment Date, Lead Source. Silently skips if `SLACK_WEBHOOK_URL` is not set.
+- **`POST /api/hubspot/meeting-booked`**: On success, enqueues a booking email, logs the lead event (`status: "meeting_booked"`), and sends a Slack notification.
 - **`GET /api/test-mail`**: Enqueues a test booking email and returns `{ success: true }`.
+- **`GET /api/test-slack`**: Sends a test Slack notification with mock data and returns `{ success: true }`.
 
 ### External API Endpoint
 - **`POST /api/opportunities/create`**: Creates a new customer and sales opportunity in Commusoft from external callers (e.g., AI receptionist). Accepts `firstName`, `lastName`, `phone`, `email`, `postcode`, `addressLine1`, `town`, `customerTypeId`. **Status**: Operational. Dedupes customers via BigQuery before creation. Uses `customertype[...]` prefix for customer POST and flat fields for opportunity POST as required by Commusoft API.

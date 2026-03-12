@@ -1,0 +1,140 @@
+Enhance the existing Node.js / Express / TypeScript backend (CSBG Connector project) by adding Slack notifications for lead events.
+
+The backend already integrates Atlas AI, HubSpot, BigQuery, and Commusoft. It also already has:
+
+* email notifications
+* mail queue worker
+* structured logging with Pino
+* lead audit logging
+
+The goal is to send Slack notifications whenever a survey booking is created so the office team can see new leads instantly.
+
+IMPLEMENTATION REQUIREMENTS
+
+1. Add environment variable
+
+Use the Slack incoming webhook stored in environment variables:
+
+SLACK_WEBHOOK_URL
+
+Do not hardcode the webhook URL anywhere in the code.
+
+---
+
+2. Create Slack notifier service
+
+Create a new file:
+
+server/lib/slackNotifier.ts
+
+This service should:
+
+* send POST requests to the Slack webhook
+* format a clean Slack message
+* use axios for HTTP requests
+* log errors using the existing logger
+* never crash the API if Slack fails
+
+The exported function should be:
+
+sendSlackNotification(data)
+
+---
+
+3. Slack message format
+
+Send a message formatted like this:
+
+Title:
+📞 New Survey Booking
+
+Fields:
+
+Customer
+Phone
+Postcode
+Appointment Date
+Lead Source
+
+Example message layout:
+
+📞 New Survey Booking
+
+Customer: John Smith
+Phone: +447700900000
+Postcode: WA1 1AA
+Appointment: 20 March 10:00
+Lead Source: Atlas AI
+
+---
+
+4. Update meeting booked route
+
+Modify the route:
+
+POST /api/hubspot/meeting-booked
+
+After the Commusoft diary event is successfully created:
+
+* enqueue the email notification (already implemented)
+* log the lead event (already implemented)
+* send a Slack notification
+
+Example call:
+
+sendSlackNotification({
+name,
+phone,
+postcode,
+date: startTime,
+lead_source
+})
+
+---
+
+5. Error safety
+
+Slack notifications must:
+
+* run in try/catch
+* log errors with logger
+* never block or break the API response
+
+---
+
+6. Optional test endpoint
+
+Add a route:
+
+GET /api/test-slack
+
+This route should send a test Slack notification with mock lead data.
+
+Return JSON:
+
+{ "success": true }
+
+---
+
+7. Do NOT modify existing functionality
+
+Do not change logic related to:
+
+* HubSpot integration
+* Commusoft API
+* BigQuery lookup
+* mail queue system
+* lead logging
+
+Only extend the system with Slack notifications.
+
+---
+
+8. Code style
+
+* Use TypeScript
+* Follow existing folder structure
+* Use async/await
+* Keep functions modular and readable
+
+The final result should send a Slack message every time a new survey booking is created.

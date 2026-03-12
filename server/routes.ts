@@ -2381,6 +2381,7 @@ export async function registerRoutes(
 
       const { enqueueEmail } = await import("./lib/mailQueue");
       const { logLeadEvent } = await import("./lib/leadLogger");
+      const { sendSlackNotification } = await import("./lib/slackNotifier");
 
       const event = Array.isArray(req.body) ? req.body[0] : req.body;
       console.log("Webhook payload:", JSON.stringify(event, null, 2));
@@ -2653,6 +2654,15 @@ export async function registerRoutes(
         status: "meeting_booked",
       }).catch(() => {});
 
+      // Send Slack notification (non-blocking, never crashes the API)
+      sendSlackNotification({
+        name: `${firstname} ${lastname}`.trim(),
+        phone,
+        postcode,
+        date: startTime,
+        lead_source: leadSource,
+      }).catch(() => {});
+
       res.json({ success: true, diaryEvent: diaryRes.data });
     } catch (error: any) {
       console.log("==================================================");
@@ -2668,6 +2678,23 @@ export async function registerRoutes(
       }
       console.log("==================================================");
       res.status(500).json({ error: "Meeting webhook failed" });
+    }
+  });
+
+  // Test Slack endpoint — sends a test Slack notification with mock lead data
+  app.get("/api/test-slack", async (_req, res) => {
+    try {
+      const { sendSlackNotification } = await import("./lib/slackNotifier");
+      await sendSlackNotification({
+        name: "Test Customer",
+        phone: "+447700900000",
+        postcode: "WA1 1AA",
+        date: Date.now(),
+        lead_source: "Atlas AI",
+      });
+      res.json({ success: true, message: "Slack notification sent" });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
     }
   });
 
